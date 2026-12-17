@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "schichtplan"
-VERSION: Final = "1.0.0"
+VERSION: Final = "1.0.1"
 
 STATIC_URL_PATH: Final = "/schichtplan_static"
 PANEL_WEBCOMPONENT: Final = "schichtplan-panel"

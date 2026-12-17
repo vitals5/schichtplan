@@ -9,6 +9,8 @@ class SchichtPlanPanel extends HTMLElement {
     this._initializedSrc = null;
     this._subscribers = new Set();
     this._readyResolvers = [];
+    this._onResize = () => this._syncHeight();
+    this._heightTimer = null;
     this._installBridge();
   }
 
@@ -131,6 +133,38 @@ class SchichtPlanPanel extends HTMLElement {
   connectedCallback() {
     this._installBridge();
     this._ensureMounted();
+    window.addEventListener("resize", this._onResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", this._onResize);
+    }
+    this._syncHeight();
+    requestAnimationFrame(() => this._syncHeight());
+    if (this._heightTimer) window.clearTimeout(this._heightTimer);
+    this._heightTimer = window.setTimeout(() => this._syncHeight(), 120);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("resize", this._onResize);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("resize", this._onResize);
+    }
+    if (this._heightTimer) {
+      window.clearTimeout(this._heightTimer);
+      this._heightTimer = null;
+    }
+  }
+
+  _syncHeight() {
+    if (!this.isConnected) return;
+    const top = Math.max(0, Math.round(this.getBoundingClientRect().top));
+    const viewportH = window.visualViewport
+      ? Math.round(window.visualViewport.height)
+      : window.innerHeight;
+    const available = Math.max(300, viewportH - top);
+    this.style.height = `${available}px`;
+    if (this._iframe) {
+      this._iframe.style.height = `${available}px`;
+    }
   }
 
   _ensureMounted() {
@@ -140,34 +174,41 @@ class SchichtPlanPanel extends HTMLElement {
       const style = document.createElement("style");
       style.textContent = `
         :host {
-          display: block;
+          display: flex;
+          flex-direction: column;
           width: 100%;
-          height: 100%;
+          height: 100vh;
+          height: 100dvh;
+          box-sizing: border-box;
           overflow: hidden;
           background: var(--primary-background-color, #111214);
         }
         iframe {
+          flex: 1 1 auto;
           display: block;
           width: 100%;
           height: 100%;
+          min-height: 0;
           border: 0;
         }
       `;
       this._iframe = document.createElement("iframe");
       this._iframe.setAttribute("title", "SchichtPlan");
+      this._iframe.addEventListener("load", () => this._syncHeight());
       this.shadowRoot.appendChild(style);
       this.shadowRoot.appendChild(this._iframe);
     }
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.0.0";
+    const version = cfg.version || "1.0.1";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {
       this._initializedSrc = targetSrc;
       this._iframe.src = targetSrc;
     }
+    this._syncHeight();
   }
 }
 
