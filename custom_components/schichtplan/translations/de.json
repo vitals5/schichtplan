@@ -55,13 +55,7 @@
     },
     "sensor": {
       "heating_comfort_status": {
-        "name": "Heizung Komfort-Status",
-        "state": {
-          "Komfort": "Komfort",
-          "Absenkung": "Absenkung",
-          "Wiederaufheizen": "Wiederaufheizen",
-          "Urlaub_abwesend": "Urlaub (abwesend)"
-        }
+        "name": "Heizung Komfort-Status"
       },
       "next_departure": {
         "name": "Nächste Abfahrt"

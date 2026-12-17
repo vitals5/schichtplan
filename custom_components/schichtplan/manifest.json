@@ -2,6 +2,7 @@
   "domain": "schichtplan",
   "name": "SchichtPlan",
   "after_dependencies": ["calendar", "local_calendar", "person"],
+  "categories": ["productivity_information.calendars_todos", "presence_location"],
   "codeowners": ["@vitals5"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom"],
