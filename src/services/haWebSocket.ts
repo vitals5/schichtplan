@@ -1,0 +1,238 @@
+export class HAWebSocketError extends Error {
+  code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'HAWebSocketError'
+    this.code = code
+  }
+}
+
+export type WebSocketFactory = (url: string) => WebSocket
+
+interface PendingRequest {
+  resolve: (value: unknown) => void
+  reject: (err: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+interface HAWSMessage {
+  id?: number
+  type: string
+  success?: boolean
+  result?: unknown
+  error?: { code?: string; message?: string }
+  message?: string
+}
+
+export function httpUrlToWsUrl(baseUrl: string): string {
+  const clean = baseUrl.trim().replace(/\/+$/, '')
+  if (clean.startsWith('https://')) {
+    return `wss://${clean.slice('https://'.length)}/api/websocket`
+  }
+  if (clean.startsWith('http://')) {
+    return `ws://${clean.slice('http://'.length)}/api/websocket`
+  }
+  return `wss://${clean}/api/websocket`
+}
+
+export class HAWebSocketClient {
+  private baseUrl: string
+  private accessToken: string
+  private createWebSocket: WebSocketFactory
+  private ws: WebSocket | null = null
+  private connectPromise: Promise<void> | null = null
+  private nextId = 1
+  private pending = new Map<number, PendingRequest>()
+  private timeoutMs: number
+
+  constructor(options: {
+    baseUrl: string
+    accessToken: string
+    createWebSocket?: WebSocketFactory
+    timeoutMs?: number
+  }) {
+    this.baseUrl = options.baseUrl
+    this.accessToken = options.accessToken
+    this.createWebSocket =
+      options.createWebSocket ?? ((url: string) => new WebSocket(url))
+    this.timeoutMs = options.timeoutMs ?? 12_000
+  }
+
+  private cleanupSocket(err?: Error): void {
+    const failure = err ?? new HAWebSocketError('ws_closed', 'WebSocket-Verbindung getrennt')
+    for (const [, req] of this.pending) {
+      clearTimeout(req.timer)
+      req.reject(failure)
+    }
+    this.pending.clear()
+    this.ws = null
+    this.connectPromise = null
+  }
+
+  private async ensureConnected(): Promise<void> {
+    if (this.ws && this.ws.readyState === 1) {
+      return
+    }
+    if (this.connectPromise) {
+      return this.connectPromise
+    }
+
+    this.connectPromise = new Promise<void>((resolve, reject) => {
+      const wsUrl = httpUrlToWsUrl(this.baseUrl)
+      let settled = false
+      let socket: WebSocket
+
+      try {
+        socket = this.createWebSocket(wsUrl)
+      } catch (err) {
+        this.connectPromise = null
+        reject(
+          new HAWebSocketError(
+            'ws_init_failed',
+            err instanceof Error ? err.message : 'WebSocket konnte nicht initialisiert werden',
+          ),
+        )
+        return
+      }
+
+      const authTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true
+          try {
+            socket.close()
+          } catch {
+            // ignore
+          }
+          this.cleanupSocket(
+            new HAWebSocketError('ws_timeout', 'Timeout bei Home Assistant WebSocket-Handshake'),
+          )
+          reject(new HAWebSocketError('ws_timeout', 'Timeout bei WebSocket-Verbindung'))
+        }
+      }, this.timeoutMs)
+
+      socket.onmessage = (event) => {
+        let msg: HAWSMessage
+        try {
+          msg = JSON.parse(String(event.data)) as HAWSMessage
+        } catch {
+          return
+        }
+
+        if (msg.type === 'auth_required') {
+          socket.send(
+            JSON.stringify({
+              type: 'auth',
+              access_token: this.accessToken,
+            }),
+          )
+          return
+        }
+
+        if (msg.type === 'auth_ok') {
+          clearTimeout(authTimer)
+          this.ws = socket
+          settled = true
+          resolve()
+          return
+        }
+
+        if (msg.type === 'auth_invalid') {
+          clearTimeout(authTimer)
+          settled = true
+          const err = new HAWebSocketError(
+            'auth_invalid',
+            msg.message ?? 'WebSocket-Authentifizierung fehlgeschlagen',
+          )
+          try {
+            socket.close()
+          } catch {
+            // ignore
+          }
+          this.cleanupSocket(err)
+          reject(err)
+          return
+        }
+
+        if (typeof msg.id === 'number') {
+          const req = this.pending.get(msg.id)
+          if (!req) return
+          this.pending.delete(msg.id)
+          clearTimeout(req.timer)
+          if (msg.success) {
+            req.resolve(msg.result)
+          } else {
+            req.reject(
+              new HAWebSocketError(
+                msg.error?.code ?? 'ws_command_failed',
+                msg.error?.message ?? 'Home Assistant WebSocket-Befehl fehlgeschlagen',
+              ),
+            )
+          }
+        }
+      }
+
+      socket.onerror = () => {
+        if (!settled) {
+          clearTimeout(authTimer)
+          settled = true
+          const err = new HAWebSocketError(
+            'ws_error',
+            'WebSocket-Verbindung zu Home Assistant fehlgeschlagen',
+          )
+          this.cleanupSocket(err)
+          reject(err)
+        }
+      }
+
+      socket.onclose = () => {
+        clearTimeout(authTimer)
+        const err = new HAWebSocketError('ws_closed', 'WebSocket wurde geschlossen')
+        if (!settled) {
+          settled = true
+          this.cleanupSocket(err)
+          reject(err)
+        } else {
+          this.cleanupSocket(err)
+        }
+      }
+    })
+
+    return this.connectPromise
+  }
+
+  async sendCommand<T = unknown>(payload: Record<string, unknown>): Promise<T> {
+    await this.ensureConnected()
+    const socket = this.ws
+    if (!socket || socket.readyState !== 1) {
+      throw new HAWebSocketError('ws_not_ready', 'WebSocket nicht verbunden')
+    }
+
+    const id = this.nextId++
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new HAWebSocketError('ws_timeout', 'WebSocket-Anfrage Zeitüberschreitung'))
+      }, this.timeoutMs)
+
+      this.pending.set(id, {
+        resolve: resolve as (value: unknown) => void,
+        reject,
+        timer,
+      })
+
+      socket.send(JSON.stringify({ id, ...payload }))
+    })
+  }
+
+  close(): void {
+    if (this.ws) {
+      try {
+        this.ws.close()
+      } catch {
+        // ignore
+      }
+    }
+    this.cleanupSocket()
+  }
+}

@@ -1,0 +1,245 @@
+export interface ShiftProfile {
+  id: string
+  name: string
+  shortCode: string // 1-3 characters
+  color: string // Hex color code
+  isAllDay: boolean
+  startTime?: string // HH:mm (omitted when isAllDay)
+  endTime?: string // HH:mm (omitted when isAllDay)
+  isNightShift: boolean // Auto-detected if endTime <= startTime
+  commuteBeforeMin: number
+  commuteAfterMin: number
+  isHomePresence: boolean
+}
+
+export interface HouseholdPerson {
+  id: string
+  name: string
+  initials: string
+  color: string
+  calendarEntityId: string
+  personEntityId?: string
+  defaultCommuteBeforeMin?: number
+  defaultCommuteAfterMin?: number
+}
+
+export interface OverlayCalendarConfig {
+  entityId: string
+  name: string
+  color: string
+  enabled: boolean
+}
+
+export interface RotationPattern {
+  id: string
+  name: string
+  /** Profile ID per step, or null for empty/unassigned day */
+  sequence: (string | null)[]
+}
+
+/**
+ * Exact Section 2.5 JSON schema written into Home Assistant local_calendar
+ * event `description` for Stage 2 automation & presence inference.
+ */
+export interface ShiftEventDescriptionPayload {
+  schema: 1
+  profileId: string
+  personId: string
+  shortCode: string
+  commuteBeforeMin: number
+  commuteAfterMin: number
+  isHomePresence: boolean
+  plannedAwayStartOffsetMin: number
+  plannedAwayEndOffsetMin: number
+  notes: string
+  seriesId?: string
+}
+
+export interface CalendarShiftEvent {
+  /** Composite client ID (uid or entityId+start+summary) */
+  id: string
+  uid?: string
+  recurrenceId?: string
+  calendarEntityId: string
+  personId: string
+  summary: string
+  /** Inclusive start date YYYY-MM-DD in app timezone */
+  startDate: string
+  /** Inclusive end date YYYY-MM-DD in app timezone */
+  endDate: string
+  isAllDay: boolean
+  startTime?: string // HH:mm in app timezone
+  endTime?: string // HH:mm in app timezone
+  isNightShift: boolean
+  /** Exact wire ISO strings or YYYY-MM-DD */
+  rawStart: string
+  rawEnd: string
+  startTimestampMs?: number
+  endTimestampMs?: number
+  profileId: string
+  shortCode: string
+  commuteBeforeMin: number
+  commuteAfterMin: number
+  isHomePresence: boolean
+  notes: string
+  seriesId?: string
+  hasStructuredPayload: boolean
+  rawDescription: string
+}
+
+export interface OverlayEvent {
+  id: string
+  calendarEntityId: string
+  calendarName: string
+  color: string
+  summary: string
+  startDate: string // inclusive YYYY-MM-DD
+  endDate: string // inclusive YYYY-MM-DD
+  isAllDay: boolean
+  description?: string
+}
+
+export type ThemePreference = 'system' | 'light' | 'dark'
+
+export interface HeatingAutomationConfig {
+  minSetbackDurationMin: number
+  preheatLeadMin: number
+  vacationThresholdHours: number
+  forecastHorizonHours: number
+  refreshIntervalMin: number
+  comfortTempC: number
+  setbackTempC: number
+  vacationTempC: number
+  climateEntities: string[]
+}
+
+export type HeatingComfortState =
+  | 'Komfort'
+  | 'Absenkung'
+  | 'Wiederaufheizen'
+  | 'Urlaub_abwesend'
+
+export interface AppConfig {
+  version: 1
+  timeZone: string
+  profiles: ShiftProfile[]
+  persons: HouseholdPerson[]
+  overlays: OverlayCalendarConfig[]
+  rotationPatterns: RotationPattern[]
+  configSyncEntityId?: string
+  lastConfigSyncedAt?: string
+  heating?: HeatingAutomationConfig
+}
+
+export type BackendMode = 'demo' | 'ha'
+
+export interface HAConnectionConfig {
+  mode: BackendMode
+  baseUrl: string
+  accessToken: string
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error'
+
+export interface HADiscoveredEntity {
+  entityId: string
+  domain: 'calendar' | 'person' | 'climate'
+  friendlyName: string
+  state: string
+  supportedFeatures?: number // calendar bitmask: 1=CREATE, 2=DELETE, 4=UPDATE
+}
+
+export interface HAConnectionTestResult {
+  ok: boolean
+  version?: string
+  locationName?: string
+  timeZone?: string
+  calendars: HADiscoveredEntity[]
+  persons: HADiscoveredEntity[]
+  climates: HADiscoveredEntity[]
+  error?: string
+  hint?: string
+}
+
+export interface RawHACalendarEvent {
+  uid?: string
+  recurrence_id?: string
+  summary: string
+  description?: string | null
+  location?: string | null
+  start: {
+    date?: string
+    dateTime?: string
+  }
+  end: {
+    date?: string
+    dateTime?: string
+  }
+}
+
+export interface DayEmptyWindow {
+  startTime: string // HH:mm
+  endTime: string // HH:mm
+  durationMin: number
+  isFullDay: boolean
+}
+
+export interface DayEmptyForecast {
+  dateStr: string
+  status: 'empty_full' | 'empty_partial' | 'always_home' | 'no_persons'
+  windows: DayEmptyWindow[]
+  totalEmptyMin: number
+  formattedLabel: string
+}
+
+export interface EmptyPhaseInterval {
+  startMs: number
+  endMs: number
+  startIso: string
+  endIso: string
+  durationMin: number
+  isActiveNow: boolean
+  isVacation: boolean
+}
+
+export interface PersonLivePresence {
+  personId: string
+  name: string
+  initials: string
+  color: string
+  calendarEntityId: string
+  personEntityId?: string
+  realState: string // 'home' | 'not_home' | 'unknown' | 'unmapped' | zone
+  isRealHome: boolean
+  plannedState: 'home' | 'away' | 'unscheduled'
+  activeEventSummary?: string
+}
+
+export interface Stage2HASensorStates {
+  installedInHA: boolean
+  heatingStatus?: string
+  plannedEmpty?: string
+  realAnyoneHome?: string
+  nextDeparture?: string
+  nextReturn?: string
+  emptyDurationMin?: string
+  automationEnabled?: string
+  reason?: string
+}
+
+export interface Stage2PresenceSnapshot {
+  evaluatedAtIso: string
+  isPlannedEmptyNow: boolean
+  isAnyoneRealHome: boolean
+  realPresenceOverrideActive: boolean
+  heatingStatus: HeatingComfortState
+  heatingReason: string
+  nextDepartureIso: string | null
+  nextReturnIso: string | null
+  minutesUntilDeparture: number | null
+  minutesUntilReturn: number | null
+  currentOrNextDurationMin: number
+  upcomingWindows: EmptyPhaseInterval[]
+  personPresences: PersonLivePresence[]
+  haLiveSensors?: Stage2HASensorStates | null
+}

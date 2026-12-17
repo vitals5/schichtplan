@@ -1,0 +1,287 @@
+import { useMemo } from 'react'
+import { Home, Moon, Sparkles } from 'lucide-react'
+import { useApp } from '../context/AppContext'
+import type { CalendarShiftEvent, HouseholdPerson, ShiftProfile } from '../types'
+import { hexToRgba } from '../utils/colors'
+import { doesEventOwnDate } from '../utils/rotation'
+import {
+  addDays,
+  GERMAN_WEEKDAYS_SHORT,
+  getMonthGridDays,
+  parseYmd,
+  todayYmd,
+} from '../utils/timezone'
+
+interface MonthGridProps {
+  onSelectDay: (dateStr: string) => void
+}
+
+export function MonthGrid({ onSelectDay }: MonthGridProps) {
+  const {
+    config,
+    currentDate,
+    scopeMode,
+    selectedPersonId,
+    eventsByCalendar,
+    overlayEvents,
+    paintMode,
+    stampDay,
+    lastStampedKey,
+  } = useApp()
+
+  const { year, month } = useMemo(() => parseYmd(currentDate), [currentDate])
+  const gridCells = useMemo(() => getMonthGridDays(year, month), [year, month])
+  const today = useMemo(() => todayYmd(config.timeZone), [config.timeZone])
+
+  const visiblePersons: HouseholdPerson[] = useMemo(() => {
+    if (scopeMode === 'single') {
+      const found = config.persons.find((p) => p.id === selectedPersonId)
+      return found ? [found] : config.persons.slice(0, 1)
+    }
+    return config.persons
+  }, [config.persons, scopeMode, selectedPersonId])
+
+  const activePaintPersonId =
+    scopeMode === 'single'
+      ? visiblePersons[0]?.id
+      : (config.persons.find((p) => p.id === selectedPersonId)?.id ??
+        config.persons[0]?.id)
+
+  const profileMap = useMemo(() => {
+    const map = new Map<string, ShiftProfile>()
+    for (const p of config.profiles) map.set(p.id, p)
+    return map
+  }, [config.profiles])
+
+  const getOverlaysForDate = (dateStr: string) =>
+    overlayEvents.filter((ov) => ov.startDate <= dateStr && dateStr <= ov.endDate)
+
+  const getOwnedEvents = (person: HouseholdPerson, dateStr: string): CalendarShiftEvent[] => {
+    const list = eventsByCalendar[person.calendarEntityId] ?? []
+    return list.filter((ev) => doesEventOwnDate(ev, dateStr))
+  }
+
+  /**
+   * Returns overnight shift tails from `dateStr - 1` ending on `dateStr` morning
+   * so users see e.g. `↳ bis 06:00` without counting the shift twice!
+   */
+  const getOvernightTails = (person: HouseholdPerson, dateStr: string): CalendarShiftEvent[] => {
+    const prevDate = addDays(dateStr, -1)
+    const list = eventsByCalendar[person.calendarEntityId] ?? []
+    return list.filter(
+      (ev) => !ev.isAllDay && ev.isNightShift && ev.startDate === prevDate && ev.endDate === dateStr,
+    )
+  }
+
+  const handleCellClick = (dateStr: string) => {
+    if (paintMode && activePaintPersonId) {
+      void stampDay(activePaintPersonId, dateStr)
+      return
+    }
+    onSelectDay(dateStr)
+  }
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] shadow-xs dark:border-[#2C3038] dark:bg-[#191B1F]">
+      {/* Weekday Header */}
+      <div className="grid grid-cols-7 border-b border-[#E5E4DF] bg-[#F7F7F5]/80 dark:border-[#2C3038] dark:bg-[#14161A]">
+        {GERMAN_WEEKDAYS_SHORT.map((day, idx) => (
+          <div
+            key={day}
+            className={`px-1.5 py-2 text-center text-[11px] font-semibold tracking-wide uppercase sm:px-3 sm:text-xs ${
+              idx >= 5
+                ? 'text-[#71717A] dark:text-[#A1A1AA]'
+                : 'text-[#52525B] dark:text-[#D4D4D8]'
+            }`}
+          >
+            {day}
+          </div>
+        ))}
+      </div>
+
+      {/* Calendar Cells */}
+      <div className="grid grid-cols-7">
+        {gridCells.map((cell, index) => {
+          const isToday = cell.dateStr === today
+          const isWeekend = cell.weekdayIndex >= 5
+          const dayOverlays = getOverlaysForDate(cell.dateStr)
+          const showWeekBadge = cell.weekdayIndex === 0
+          const isLastRow = index >= gridCells.length - 7
+
+          return (
+            <button
+              key={cell.dateStr}
+              type="button"
+              onClick={() => handleCellClick(cell.dateStr)}
+              aria-label={`${cell.dateStr}${dayOverlays[0] ? ` (${dayOverlays[0].summary})` : ''}`}
+              className={`group relative flex min-h-[82px] flex-col items-stretch border-r border-b border-[#E5E4DF] p-1 text-left transition last:border-r-0 sm:min-h-[116px] sm:p-2 dark:border-[#2C3038] ${
+                (index + 1) % 7 === 0 ? 'border-r-0' : ''
+              } ${isLastRow ? 'border-b-0' : ''} ${
+                !cell.isCurrentMonth
+                  ? 'bg-[#F7F7F5]/60 opacity-55 dark:bg-[#111214]/60'
+                  : isWeekend
+                    ? 'bg-[#FAFAF9] dark:bg-[#16181C]'
+                    : 'bg-[#FFFFFF] dark:bg-[#191B1F]'
+              } ${
+                paintMode
+                  ? 'cursor-crosshair hover:bg-[#2563EB]/[0.05] active:bg-[#2563EB]/[0.1] dark:hover:bg-[#3B82F6]/[0.08]'
+                  : 'hover:bg-[#F7F7F5] dark:hover:bg-[#22252B]'
+              }`}
+            >
+              {/* Top Row: Day number + optional KW + Holiday indicator */}
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1">
+                  <span
+                    className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-md px-1 font-mono text-xs font-semibold tabular-nums ${
+                      isToday
+                        ? 'bg-[#2563EB] text-white'
+                        : cell.isCurrentMonth
+                          ? 'text-[#18181B] dark:text-[#F4F4F5]'
+                          : 'text-[#71717A] dark:text-[#71717A]'
+                    }`}
+                  >
+                    {cell.dayOfMonth}
+                  </span>
+                  {showWeekBadge && (
+                    <span className="hidden font-mono text-[10px] text-[#71717A] lg:inline dark:text-[#71717A]">
+                      KW{cell.isoWeek}
+                    </span>
+                  )}
+                </div>
+
+                {dayOverlays.length > 0 && (
+                  <span
+                    title={dayOverlays.map((o) => o.summary).join(' · ')}
+                    className="inline-flex max-w-[68%] items-center gap-1 truncate rounded px-1 py-0.5 text-[9px] font-semibold sm:text-[10px]"
+                    style={{
+                      backgroundColor: hexToRgba(dayOverlays[0].color, 0.14),
+                      color: dayOverlays[0].color,
+                    }}
+                  >
+                    <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                    <span className="hidden truncate sm:inline">
+                      {dayOverlays[0].summary}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              {/* Shifts per visible person */}
+              <div className="flex flex-1 flex-col gap-1">
+                {visiblePersons.map((person) => {
+                  const owned = getOwnedEvents(person, cell.dateStr)
+                  const tails = getOvernightTails(person, cell.dateStr)
+                  const wasJustStamped = lastStampedKey === `${person.id}::${cell.dateStr}`
+
+                  return (
+                    <div
+                      key={person.id}
+                      className={`flex flex-col gap-0.5 ${wasJustStamped ? 'animate-stamp-pop' : ''}`}
+                    >
+                      {/* Subtle morning tail indicator from yesterday's night shift */}
+                      {tails.map((tail) => {
+                        const tailColor =
+                          profileMap.get(tail.profileId)?.color ?? '#0F766E'
+                        return (
+                          <div
+                            key={`tail-${tail.id}`}
+                            title={`${person.name}: Nachtschicht-Ende bis ${tail.endTime}`}
+                            className="flex items-center gap-0.5 rounded px-0.5 py-0.5 font-mono text-[8.5px] tracking-tighter tabular-nums opacity-85 sm:gap-1 sm:px-1 sm:text-[10px] sm:tracking-normal"
+                            style={{
+                              borderLeft: `2px dashed ${tailColor}`,
+                              backgroundColor: hexToRgba(tailColor, 0.06),
+                            }}
+                          >
+                            {scopeMode === 'household' && (
+                              <span
+                                className="inline-block h-1.5 w-1.5 shrink-0 rounded-full sm:hidden"
+                                style={{ backgroundColor: person.color }}
+                              />
+                            )}
+                            <span className="truncate sm:hidden">
+                              ↳
+                              {tail.endTime?.endsWith(':00')
+                                ? `${tail.endTime.slice(0, 2)}h`
+                                : tail.endTime}
+                            </span>
+                            <span className="hidden truncate sm:inline">
+                              {scopeMode === 'household' ? `${person.initials} ` : ''}
+                              ↳ bis {tail.endTime}
+                            </span>
+                          </div>
+                        )
+                      })}
+
+                      {/* Owned shift(s) starting/covering this day */}
+                      {owned.map((ev) => {
+                        const profile = profileMap.get(ev.profileId)
+                        const chipColor = profile?.color ?? person.color
+                        return (
+                          <div
+                            key={ev.id}
+                            className="flex items-center justify-between gap-1 rounded-md px-1.5 py-0.5 text-[10px] sm:py-1 sm:text-xs"
+                            style={{
+                              backgroundColor: hexToRgba(chipColor, 0.14),
+                              borderLeft: `3px solid ${chipColor}`,
+                            }}
+                          >
+                            <div className="flex min-w-0 items-center gap-1">
+                              {scopeMode === 'household' && (
+                                <span
+                                  className="hidden h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white sm:inline-flex"
+                                  style={{ backgroundColor: person.color }}
+                                >
+                                  {person.initials.slice(0, 2)}
+                                </span>
+                              )}
+                              {scopeMode === 'household' && (
+                                <span
+                                  className="inline-block h-1.5 w-1.5 shrink-0 rounded-full sm:hidden"
+                                  style={{ backgroundColor: person.color }}
+                                />
+                              )}
+                              <span
+                                className="font-mono font-bold"
+                                style={{ color: chipColor }}
+                              >
+                                {ev.shortCode}
+                              </span>
+                              {scopeMode === 'single' && (
+                                <span className="hidden truncate font-medium text-[#18181B] sm:inline dark:text-[#F4F4F5]">
+                                  {ev.summary.includes(' - ')
+                                    ? ev.summary.split(' - ').slice(1).join(' - ')
+                                    : ev.summary}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              {ev.isNightShift && (
+                                <Moon
+                                  className="h-3 w-3 shrink-0"
+                                  style={{ color: chipColor }}
+                                />
+                              )}
+                              {ev.isHomePresence && (
+                                <Home className="hidden h-3 w-3 shrink-0 text-emerald-600 sm:inline dark:text-emerald-400" />
+                              )}
+                              {!ev.isAllDay && ev.startTime && (
+                                <span className="hidden font-mono text-[10px] text-[#52525B] tabular-nums lg:inline dark:text-[#A1A1AA]">
+                                  {ev.startTime}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                })}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

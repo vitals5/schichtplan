@@ -1,0 +1,36 @@
+import { HeatingView } from './components/HeatingView'
+import { HouseholdView } from './components/HouseholdView'
+import { Layout } from './components/Layout'
+import { PlannerView } from './components/PlannerView'
+import { ProfilesView } from './components/ProfilesView'
+import { SettingsView } from './components/SettingsView'
+import { AppProvider, useApp } from './context/AppContext'
+
+function ActiveTabView() {
+  const { activeTab } = useApp()
+
+  switch (activeTab) {
+    case 'planner':
+      return <PlannerView />
+    case 'profiles':
+      return <ProfilesView />
+    case 'household':
+      return <HouseholdView />
+    case 'heating':
+      return <HeatingView />
+    case 'settings':
+      return <SettingsView />
+    default:
+      return <PlannerView />
+  }
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <Layout>
+        <ActiveTabView />
+      </Layout>
+    </AppProvider>
+  )
+}

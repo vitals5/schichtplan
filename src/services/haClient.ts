@@ -1,0 +1,464 @@
+import type {
+  AppConfig,
+  HAConnectionTestResult,
+  HADiscoveredEntity,
+  RawHACalendarEvent,
+  Stage2HASensorStates,
+} from '../types'
+import {
+  CONFIG_SENTINEL_DATE,
+  CONFIG_SENTINEL_SUMMARY,
+  parseConfigFromHASentinel,
+  serializeConfigForHASentinel,
+} from '../utils/eventCodec'
+import { addDays } from '../utils/timezone'
+import type {
+  CalendarBackend,
+  ExistingEventRef,
+  LiveStage2StatesResult,
+  WriteEventInput,
+} from './backendTypes'
+import { HAWebSocketClient, type WebSocketFactory } from './haWebSocket'
+
+export function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '')
+}
+
+export function isMixedContentBlocked(baseUrl: string): boolean {
+  if (typeof window === 'undefined') return false
+  return (
+    window.location.protocol === 'https:' &&
+    normalizeBaseUrl(baseUrl).toLowerCase().startsWith('http://')
+  )
+}
+
+interface HAStateItem {
+  entity_id: string
+  state: string
+  attributes?: {
+    friendly_name?: string
+    supported_features?: number
+    grund?: string
+  }
+}
+
+interface HAConfigResponse {
+  location_name?: string
+  time_zone?: string
+  version?: string
+}
+
+export class HAClientError extends Error {
+  status?: number
+  hint?: string
+
+  constructor(message: string, status?: number, hint?: string) {
+    super(message)
+    this.name = 'HAClientError'
+    this.status = status
+    this.hint = hint
+  }
+}
+
+export class HAClient implements CalendarBackend {
+  private baseUrl: string
+  private accessToken: string
+  private fetchFn: typeof fetch
+  private wsClient: HAWebSocketClient
+
+  constructor(options: {
+    baseUrl: string
+    accessToken: string
+    fetchFn?: typeof fetch
+    createWebSocket?: WebSocketFactory
+  }) {
+    this.baseUrl = normalizeBaseUrl(options.baseUrl)
+    this.accessToken = options.accessToken.trim()
+    this.fetchFn = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
+    this.wsClient = new HAWebSocketClient({
+      baseUrl: this.baseUrl,
+      accessToken: this.accessToken,
+      createWebSocket: options.createWebSocket,
+    })
+  }
+
+  close(): void {
+    this.wsClient.close()
+  }
+
+  private async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (!this.baseUrl) {
+      throw new HAClientError('Bitte eine Home Assistant URL angeben.')
+    }
+    if (!this.accessToken) {
+      throw new HAClientError('Bitte einen Long-Lived Access Token angeben.')
+    }
+    if (isMixedContentBlocked(this.baseUrl)) {
+      throw new HAClientError(
+        'HTTPS-App kann keine unsichere http://-Home-Assistant-URL aufrufen (Mixed Content).',
+        undefined,
+        'Nutze eine https://-URL für Home Assistant (z. B. Nabu Casa, Reverse Proxy oder Cloudflare Tunnel).',
+      )
+    }
+
+    const url = `${this.baseUrl}${path}`
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', `Bearer ${this.accessToken}`)
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+
+    let response: Response
+    try {
+      response = await this.fetchFn(url, { ...init, headers })
+    } catch (err) {
+      const origin =
+        typeof window !== 'undefined' ? window.location.origin : 'https://dein-user.github.io'
+      throw new HAClientError(
+        err instanceof Error ? `Netzwerk-/CORS-Fehler: ${err.message}` : 'Netzwerkfehler bei HA-Anfrage',
+        undefined,
+        `Prüfe Erreichbarkeit und http.cors_allowed_origins (${origin}) in der configuration.yaml.`,
+      )
+    }
+
+    if (response.status === 401) {
+      throw new HAClientError(
+        'Authentifizierung fehlgeschlagen (HTTP 401).',
+        401,
+        'Prüfe den Long-Lived Access Token deines Home Assistant Benutzers.',
+      )
+    }
+    if (response.status === 403) {
+      throw new HAClientError(
+        'Zugriff verweigert (HTTP 403).',
+        403,
+        'Prüfe Benutzerrechte und IP-Ban/CORS-Einstellungen in Home Assistant.',
+      )
+    }
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      throw new HAClientError(
+        `Home Assistant API-Fehler (HTTP ${response.status})${text ? `: ${text.slice(0, 160)}` : ''}`,
+        response.status,
+      )
+    }
+
+    if (response.status === 204) {
+      return undefined as T
+    }
+    return (await response.json()) as T
+  }
+
+  async testConnection(): Promise<HAConnectionTestResult> {
+    try {
+      await this.requestJson<{ message?: string }>('/api/')
+      const [haCfg, states] = await Promise.all([
+        this.requestJson<HAConfigResponse>('/api/config'),
+        this.requestJson<HAStateItem[]>('/api/states'),
+      ])
+
+      const calendars: HADiscoveredEntity[] = []
+      const persons: HADiscoveredEntity[] = []
+      const climates: HADiscoveredEntity[] = []
+
+      for (const item of states) {
+        if (item.entity_id.startsWith('calendar.')) {
+          calendars.push({
+            entityId: item.entity_id,
+            domain: 'calendar',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+            supportedFeatures: item.attributes?.supported_features,
+          })
+        } else if (item.entity_id.startsWith('person.')) {
+          persons.push({
+            entityId: item.entity_id,
+            domain: 'person',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+          })
+        } else if (item.entity_id.startsWith('climate.')) {
+          climates.push({
+            entityId: item.entity_id,
+            domain: 'climate',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+          })
+        }
+      }
+
+      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+
+      return {
+        ok: true,
+        version: haCfg.version,
+        locationName: haCfg.location_name,
+        timeZone: haCfg.time_zone,
+        calendars,
+        persons,
+        climates,
+      }
+    } catch (err) {
+      if (err instanceof HAClientError) {
+        return {
+          ok: false,
+          calendars: [],
+          persons: [],
+          climates: [],
+          error: err.message,
+          hint: err.hint,
+        }
+      }
+      return {
+        ok: false,
+        calendars: [],
+        persons: [],
+        climates: [],
+        error: err instanceof Error ? err.message : 'Unbekannter Verbindungsfehler',
+      }
+    }
+  }
+
+  async fetchLiveStage2States(personEntityIds: string[]): Promise<LiveStage2StatesResult> {
+    const states = await this.requestJson<HAStateItem[]>('/api/states')
+    const byId = new Map<string, HAStateItem>()
+    const climates: HADiscoveredEntity[] = []
+
+    for (const item of states) {
+      byId.set(item.entity_id, item)
+      if (item.entity_id.startsWith('climate.')) {
+        climates.push({
+          entityId: item.entity_id,
+          domain: 'climate',
+          friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+          state: item.state,
+        })
+      }
+    }
+    climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+
+    const personStates: Record<string, string> = {}
+    for (const pid of personEntityIds) {
+      if (pid) {
+        personStates[pid] = byId.get(pid)?.state ?? 'unknown'
+      }
+    }
+
+    const heatingSensor = byId.get('sensor.schichtplan_heizung_komfort_status')
+    const plannedEmptySensor = byId.get('binary_sensor.schichtplan_haus_geplant_leer')
+    const realHomeSensor = byId.get('binary_sensor.schichtplan_jemand_real_zuhause')
+    const nextDepSensor = byId.get('sensor.schichtplan_naechste_abfahrt')
+    const nextRetSensor = byId.get('sensor.schichtplan_naechste_rueckkehr')
+    const durationSensor = byId.get('sensor.schichtplan_leerphase_dauer')
+    const autoToggle = byId.get('input_boolean.schichtplan_heizungsautomation_aktiv')
+
+    const haSensors: Stage2HASensorStates = {
+      installedInHA: Boolean(heatingSensor || plannedEmptySensor),
+      heatingStatus: heatingSensor?.state,
+      plannedEmpty: plannedEmptySensor?.state,
+      realAnyoneHome: realHomeSensor?.state,
+      nextDeparture: nextDepSensor?.state,
+      nextReturn: nextRetSensor?.state,
+      emptyDurationMin: durationSensor?.state,
+      automationEnabled: autoToggle?.state,
+      reason: heatingSensor?.attributes?.grund,
+    }
+
+    return {
+      personStates,
+      climates,
+      haSensors,
+    }
+  }
+
+  async fetchEvents(
+    entityId: string,
+    startIso: string,
+    endIso: string,
+  ): Promise<RawHACalendarEvent[]> {
+    const query = `start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
+    return this.requestJson<RawHACalendarEvent[]>(
+      `/api/calendars/${encodeURIComponent(entityId)}?${query}`,
+    )
+  }
+
+  async createEvent(entityId: string, input: WriteEventInput): Promise<void> {
+    // Prefer native HA WebSocket calendar/event/create, fallback to REST service
+    try {
+      await this.wsClient.sendCommand({
+        type: 'calendar/event/create',
+        entity_id: entityId,
+        event: {
+          summary: input.summary,
+          description: input.description,
+          dtstart: input.dtstart,
+          dtend: input.dtend,
+        },
+      })
+      return
+    } catch {
+      // Fallback to REST /api/services/calendar/create_event
+      const serviceBody: Record<string, string> = {
+        entity_id: entityId,
+        summary: input.summary,
+        description: input.description,
+      }
+      if (input.isAllDay) {
+        serviceBody.start_date = input.startDate
+        serviceBody.end_date = input.endDateExclusive ?? addDays(input.endDateInclusive, 1)
+      } else {
+        serviceBody.start_date_time = input.dtstart
+        serviceBody.end_date_time = input.dtend
+      }
+      await this.requestJson('/api/services/calendar/create_event', {
+        method: 'POST',
+        body: JSON.stringify(serviceBody),
+      })
+    }
+  }
+
+  private async resolveEventIdentity(
+    entityId: string,
+    existing: ExistingEventRef,
+  ): Promise<{ uid: string; recurrenceId?: string }> {
+    if (existing.uid) {
+      return { uid: existing.uid, recurrenceId: existing.recurrenceId }
+    }
+
+    const baseDate = existing.rawStart.slice(0, 10)
+    const searchStart = `${addDays(baseDate, -1)}T00:00:00Z`
+    const searchEnd = `${addDays(baseDate, 2)}T23:59:59Z`
+    const candidates = await this.fetchEvents(entityId, searchStart, searchEnd)
+
+    const match = candidates.find((ev) => {
+      const evStart = ev.start.dateTime ?? ev.start.date ?? ''
+      return (
+        ev.summary === existing.summary &&
+        (evStart === existing.rawStart || evStart.slice(0, 10) === baseDate)
+      )
+    })
+
+    if (!match?.uid) {
+      throw new HAClientError(
+        `Event-UID für "${existing.summary}" konnte nicht ermittelt werden.`,
+        undefined,
+        'Dieser Kalender unterstützt möglicherweise keine eindeutigen UIDs für Bearbeitungen/Löschungen.',
+      )
+    }
+
+    return { uid: match.uid, recurrenceId: match.recurrence_id }
+  }
+
+  async deleteEvent(entityId: string, existing: ExistingEventRef): Promise<void> {
+    const { uid, recurrenceId } = await this.resolveEventIdentity(entityId, existing)
+    await this.wsClient.sendCommand({
+      type: 'calendar/event/delete',
+      entity_id: entityId,
+      uid,
+      ...(recurrenceId
+        ? { recurrence_id: recurrenceId, recurrence_range: '' }
+        : {}),
+    })
+  }
+
+  async updateEvent(
+    entityId: string,
+    existing: ExistingEventRef,
+    input: WriteEventInput,
+    supportedFeatures?: number,
+  ): Promise<'updated' | 'replaced'> {
+    // Bitmask 4 = CalendarEntityFeature.UPDATE_EVENT
+    const supportsDirectUpdate =
+      supportedFeatures === undefined || (supportedFeatures & 4) !== 0
+
+    if (supportsDirectUpdate) {
+      try {
+        const { uid, recurrenceId } = await this.resolveEventIdentity(entityId, existing)
+        await this.wsClient.sendCommand({
+          type: 'calendar/event/update',
+          entity_id: entityId,
+          uid,
+          ...(recurrenceId
+            ? { recurrence_id: recurrenceId, recurrence_range: '' }
+            : {}),
+          event: {
+            summary: input.summary,
+            description: input.description,
+            dtstart: input.dtstart,
+            dtend: input.dtend,
+          },
+        })
+        return 'updated'
+      } catch {
+        // Fall through to delete + create fallback strategy (Section 3)
+      }
+    }
+
+    await this.deleteEvent(entityId, existing)
+    await this.createEvent(entityId, input)
+    return 'replaced'
+  }
+
+  async loadRemoteConfig(configEntityId: string): Promise<AppConfig | null> {
+    const events = await this.fetchEvents(
+      configEntityId,
+      '2000-01-01T00:00:00Z',
+      '2000-01-03T00:00:00Z',
+    )
+    const sentinel = events.find((e) => e.summary === CONFIG_SENTINEL_SUMMARY)
+    if (!sentinel) return null
+    return parseConfigFromHASentinel(sentinel.description)
+  }
+
+  async saveRemoteConfig(configEntityId: string, config: AppConfig): Promise<void> {
+    const events = await this.fetchEvents(
+      configEntityId,
+      '2000-01-01T00:00:00Z',
+      '2000-01-03T00:00:00Z',
+    )
+    const existing = events.filter((e) => e.summary === CONFIG_SENTINEL_SUMMARY)
+    const serialized = serializeConfigForHASentinel(config)
+
+    const writeInput: WriteEventInput = {
+      summary: CONFIG_SENTINEL_SUMMARY,
+      description: serialized,
+      isAllDay: true,
+      dtstart: CONFIG_SENTINEL_DATE,
+      dtend: addDays(CONFIG_SENTINEL_DATE, 1),
+      startDate: CONFIG_SENTINEL_DATE,
+      endDateInclusive: CONFIG_SENTINEL_DATE,
+      endDateExclusive: addDays(CONFIG_SENTINEL_DATE, 1),
+    }
+
+    if (existing.length === 1 && existing[0].uid) {
+      await this.updateEvent(
+        configEntityId,
+        {
+          uid: existing[0].uid,
+          recurrenceId: existing[0].recurrence_id,
+          summary: existing[0].summary,
+          rawStart: existing[0].start.date ?? CONFIG_SENTINEL_DATE,
+          rawEnd: existing[0].end.date ?? addDays(CONFIG_SENTINEL_DATE, 1),
+          isAllDay: true,
+        },
+        writeInput,
+      )
+      return
+    }
+
+    for (const stale of existing) {
+      await this.deleteEvent(configEntityId, {
+        uid: stale.uid,
+        recurrenceId: stale.recurrence_id,
+        summary: stale.summary,
+        rawStart: stale.start.date ?? CONFIG_SENTINEL_DATE,
+        rawEnd: stale.end.date ?? addDays(CONFIG_SENTINEL_DATE, 1),
+        isAllDay: true,
+      })
+    }
+
+    await this.createEvent(configEntityId, writeInput)
+  }
+}
