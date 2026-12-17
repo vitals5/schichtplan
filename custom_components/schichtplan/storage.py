@@ -1,0 +1,508 @@
+"""Persistent JSON storage for SchichtPlan inside Home Assistant .storage."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import re
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+
+from .const import (
+    CONF_CALENDARS,
+    CONF_FORECAST_HORIZON_HOURS,
+    CONF_MIN_SETBACK_MIN,
+    CONF_PERSONS,
+    CONF_PREHEAT_LEAD_MIN,
+    CONF_REFRESH_INTERVAL_MIN,
+    CONF_VACATION_HOURS,
+    DEFAULT_FORECAST_HORIZON_HOURS,
+    DEFAULT_MIN_SETBACK_MIN,
+    DEFAULT_PREHEAT_LEAD_MIN,
+    DEFAULT_REFRESH_INTERVAL_MIN,
+    DEFAULT_VACATION_HOURS,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .engine import HeatingSettings
+
+PERSON_COLOR_SWATCHES: list[str] = [
+    "#2563EB",
+    "#0F766E",
+    "#D97706",
+    "#E11D48",
+    "#059669",
+    "#0284C7",
+]
+
+DEFAULT_PROFILES: list[dict[str, Any]] = [
+    {
+        "id": "early",
+        "name": "Frühschicht",
+        "shortCode": "F",
+        "color": "#2563EB",
+        "isAllDay": False,
+        "startTime": "06:00",
+        "endTime": "14:00",
+        "isNightShift": False,
+        "commuteBeforeMin": 25,
+        "commuteAfterMin": 25,
+        "isHomePresence": False,
+    },
+    {
+        "id": "late",
+        "name": "Spätschicht",
+        "shortCode": "S",
+        "color": "#D97706",
+        "isAllDay": False,
+        "startTime": "14:00",
+        "endTime": "22:00",
+        "isNightShift": False,
+        "commuteBeforeMin": 25,
+        "commuteAfterMin": 25,
+        "isHomePresence": False,
+    },
+    {
+        "id": "night",
+        "name": "Nachtschicht",
+        "shortCode": "N",
+        "color": "#0F766E",
+        "isAllDay": False,
+        "startTime": "22:00",
+        "endTime": "06:00",
+        "isNightShift": True,
+        "commuteBeforeMin": 25,
+        "commuteAfterMin": 25,
+        "isHomePresence": False,
+    },
+    {
+        "id": "homeoffice",
+        "name": "Homeoffice",
+        "shortCode": "HO",
+        "color": "#059669",
+        "isAllDay": False,
+        "startTime": "08:30",
+        "endTime": "17:00",
+        "isNightShift": False,
+        "commuteBeforeMin": 0,
+        "commuteAfterMin": 0,
+        "isHomePresence": True,
+    },
+    {
+        "id": "vacation_away",
+        "name": "Urlaub (abwesend)",
+        "shortCode": "U",
+        "color": "#E11D48",
+        "isAllDay": True,
+        "isNightShift": False,
+        "commuteBeforeMin": 0,
+        "commuteAfterMin": 0,
+        "isHomePresence": False,
+    },
+    {
+        "id": "vacation_home",
+        "name": "Urlaub (zu Hause)",
+        "shortCode": "UH",
+        "color": "#0284C7",
+        "isAllDay": True,
+        "isNightShift": False,
+        "commuteBeforeMin": 0,
+        "commuteAfterMin": 0,
+        "isHomePresence": True,
+    },
+    {
+        "id": "off",
+        "name": "Frei",
+        "shortCode": "FR",
+        "color": "#64748B",
+        "isAllDay": True,
+        "isNightShift": False,
+        "commuteBeforeMin": 0,
+        "commuteAfterMin": 0,
+        "isHomePresence": True,
+    },
+    {
+        "id": "sick",
+        "name": "Krank",
+        "shortCode": "K",
+        "color": "#DC2626",
+        "isAllDay": True,
+        "isNightShift": False,
+        "commuteBeforeMin": 0,
+        "commuteAfterMin": 0,
+        "isHomePresence": True,
+    },
+]
+
+DEFAULT_ROTATION_PATTERNS: list[dict[str, Any]] = [
+    {
+        "id": "mo_fr_early",
+        "name": "Mo–Fr Früh (5+2)",
+        "sequence": ["early", "early", "early", "early", "early", None, None],
+    },
+    {
+        "id": "conti_8",
+        "name": "Kontischicht (F-F-S-S-N-N-Frei-Frei)",
+        "sequence": ["early", "early", "late", "late", "night", "night", "off", "off"],
+    },
+    {
+        "id": "weekly_fs",
+        "name": "Wochenwechsel Früh / Spät",
+        "sequence": [
+            "early",
+            "early",
+            "early",
+            "early",
+            "early",
+            None,
+            None,
+            "late",
+            "late",
+            "late",
+            "late",
+            "late",
+            None,
+            None,
+        ],
+    },
+]
+
+
+def _derive_display_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None and state.name:
+        return state.name
+    slug = entity_id.split(".", 1)[-1]
+    slug = re.sub(r"^schicht_", "", slug)
+    return slug.replace("_", " ").strip().title() or entity_id
+
+
+def _derive_initials(name: str) -> str:
+    parts = [p for p in re.split(r"[\s_-]+", name.strip()) if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    cleaned = re.sub(r"[^A-Za-z0-9ÄÖÜäöü]", "", name)
+    return (cleaned[:2] or "SP").upper()
+
+
+def _slug_id(calendar_entity_id: str, existing_ids: set[str]) -> str:
+    base = calendar_entity_id.split(".", 1)[-1]
+    base = re.sub(r"^schicht_", "", base)
+    base = re.sub(r"[^a-z0-9_]+", "_", base.lower()).strip("_") or "person"
+    candidate = base
+    idx = 2
+    while candidate in existing_ids:
+        candidate = f"{base}_{idx}"
+        idx += 1
+    existing_ids.add(candidate)
+    return candidate
+
+
+def _match_person_entity(
+    hass: HomeAssistant,
+    calendar_entity_id: str,
+    candidate_persons: list[str],
+    used_persons: set[str],
+) -> str | None:
+    cal_slug = re.sub(r"^schicht_", "", calendar_entity_id.split(".", 1)[-1].lower())
+    cal_name = _derive_display_name(hass, calendar_entity_id).lower()
+
+    for pid in candidate_persons:
+        if pid in used_persons:
+            continue
+        p_slug = pid.split(".", 1)[-1].lower()
+        p_name = _derive_display_name(hass, pid).lower()
+        if p_slug == cal_slug or p_slug in cal_slug or cal_slug in p_slug:
+            used_persons.add(pid)
+            return pid
+        if p_name and (p_name in cal_name or cal_name in p_name):
+            used_persons.add(pid)
+            return pid
+
+    return None
+
+
+def _build_persons_from_entry(
+    hass: HomeAssistant,
+    calendar_ids: list[str],
+    person_ids: list[str],
+) -> list[dict[str, Any]]:
+    used_ids: set[str] = set()
+    used_persons: set[str] = set()
+    paired: dict[str, str | None] = {}
+
+    # First pass: semantic match between calendar.* and person.*
+    for cal_id in calendar_ids:
+        paired[cal_id] = _match_person_entity(hass, cal_id, person_ids, used_persons)
+
+    # Second pass: fallback order pairing for remaining unmatched entities
+    remaining_persons = [pid for pid in person_ids if pid not in used_persons]
+    for cal_id in calendar_ids:
+        if paired[cal_id] is None and remaining_persons:
+            paired[cal_id] = remaining_persons.pop(0)
+
+    persons: list[dict[str, Any]] = []
+    for idx, cal_id in enumerate(calendar_ids):
+        pid = paired.get(cal_id)
+        name = (
+            _derive_display_name(hass, pid)
+            if pid
+            else _derive_display_name(hass, cal_id)
+        )
+        persons.append(
+            {
+                "id": _slug_id(cal_id, used_ids),
+                "name": name,
+                "initials": _derive_initials(name),
+                "color": PERSON_COLOR_SWATCHES[idx % len(PERSON_COLOR_SWATCHES)],
+                "calendarEntityId": cal_id,
+                **({"personEntityId": pid} if pid else {}),
+                "defaultCommuteBeforeMin": 25,
+                "defaultCommuteAfterMin": 25,
+            }
+        )
+    return persons
+
+
+def _entry_val(entry: ConfigEntry, key: str, default: Any) -> Any:
+    if key in entry.options:
+        return entry.options[key]
+    if key in entry.data:
+        return entry.data[key]
+    return default
+
+
+class SchichtPlanStore:
+    """Manages persistent frontend & Stage-2 configuration inside HA .storage."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._config: dict[str, Any] | None = None
+
+    @property
+    def config(self) -> dict[str, Any]:
+        return self._config if self._config is not None else {}
+
+    def _build_default_config(self, entry: ConfigEntry) -> dict[str, Any]:
+        calendar_ids: list[str] = list(_entry_val(entry, CONF_CALENDARS, []))
+        person_ids: list[str] = list(_entry_val(entry, CONF_PERSONS, []))
+        persons = _build_persons_from_entry(self._hass, calendar_ids, person_ids)
+        tz_name = str(self._hass.config.time_zone or "Europe/Berlin")
+
+        return {
+            "version": 1,
+            "timeZone": tz_name,
+            "profiles": deepcopy(DEFAULT_PROFILES),
+            "persons": persons,
+            "overlays": [],
+            "rotationPatterns": deepcopy(DEFAULT_ROTATION_PATTERNS),
+            "configSyncEntityId": calendar_ids[0] if calendar_ids else "",
+            "heating": {
+                "minSetbackDurationMin": int(
+                    _entry_val(entry, CONF_MIN_SETBACK_MIN, DEFAULT_MIN_SETBACK_MIN)
+                ),
+                "preheatLeadMin": int(
+                    _entry_val(entry, CONF_PREHEAT_LEAD_MIN, DEFAULT_PREHEAT_LEAD_MIN)
+                ),
+                "vacationThresholdHours": int(
+                    _entry_val(entry, CONF_VACATION_HOURS, DEFAULT_VACATION_HOURS)
+                ),
+                "forecastHorizonHours": int(
+                    _entry_val(
+                        entry, CONF_FORECAST_HORIZON_HOURS, DEFAULT_FORECAST_HORIZON_HOURS
+                    )
+                ),
+                "refreshIntervalMin": int(
+                    _entry_val(
+                        entry, CONF_REFRESH_INTERVAL_MIN, DEFAULT_REFRESH_INTERVAL_MIN
+                    )
+                ),
+                "comfortTempC": 21.0,
+                "setbackTempC": 18.0,
+                "vacationTempC": 15.5,
+                "climateEntities": [],
+            },
+        }
+
+    async def async_load(self, entry: ConfigEntry) -> dict[str, Any]:
+        raw = await self._store.async_load()
+        if not isinstance(raw, dict) or not raw.get("profiles"):
+            self._config = self._build_default_config(entry)
+            await self._store.async_save(self._config)
+            return deepcopy(self._config)
+
+        merged = self._build_default_config(entry)
+        merged["timeZone"] = str(raw.get("timeZone") or self._hass.config.time_zone or "Europe/Berlin")
+        if isinstance(raw.get("profiles"), list) and raw["profiles"]:
+            merged["profiles"] = deepcopy(raw["profiles"])
+        if isinstance(raw.get("persons"), list):
+            merged["persons"] = deepcopy(raw["persons"])
+        if isinstance(raw.get("overlays"), list):
+            merged["overlays"] = deepcopy(raw["overlays"])
+        if isinstance(raw.get("rotationPatterns"), list) and raw["rotationPatterns"]:
+            merged["rotationPatterns"] = deepcopy(raw["rotationPatterns"])
+        if isinstance(raw.get("configSyncEntityId"), str):
+            merged["configSyncEntityId"] = raw["configSyncEntityId"]
+        if isinstance(raw.get("heating"), dict):
+            merged["heating"] = {**merged["heating"], **raw["heating"]}
+
+        self._config = merged
+        return deepcopy(self._config)
+
+    async def async_sync_from_entry(self, entry: ConfigEntry) -> dict[str, Any]:
+        """Synchronize threshold settings and newly added calendars/persons from ConfigEntry."""
+        if self._config is None:
+            await self.async_load(entry)
+        assert self._config is not None
+
+        cfg = deepcopy(self._config)
+        heating = cfg.setdefault("heating", {})
+        heating["minSetbackDurationMin"] = int(
+            _entry_val(entry, CONF_MIN_SETBACK_MIN, heating.get("minSetbackDurationMin", DEFAULT_MIN_SETBACK_MIN))
+        )
+        heating["preheatLeadMin"] = int(
+            _entry_val(entry, CONF_PREHEAT_LEAD_MIN, heating.get("preheatLeadMin", DEFAULT_PREHEAT_LEAD_MIN))
+        )
+        heating["vacationThresholdHours"] = int(
+            _entry_val(entry, CONF_VACATION_HOURS, heating.get("vacationThresholdHours", DEFAULT_VACATION_HOURS))
+        )
+        heating["forecastHorizonHours"] = int(
+            _entry_val(
+                entry,
+                CONF_FORECAST_HORIZON_HOURS,
+                heating.get("forecastHorizonHours", DEFAULT_FORECAST_HORIZON_HOURS),
+            )
+        )
+        heating["refreshIntervalMin"] = int(
+            _entry_val(
+                entry,
+                CONF_REFRESH_INTERVAL_MIN,
+                heating.get("refreshIntervalMin", DEFAULT_REFRESH_INTERVAL_MIN),
+            )
+        )
+
+        # Preserve existing person entries, add any newly selected calendars
+        entry_calendars: list[str] = list(_entry_val(entry, CONF_CALENDARS, []))
+        entry_persons: list[str] = list(_entry_val(entry, CONF_PERSONS, []))
+
+        existing_persons: list[dict[str, Any]] = list(cfg.get("persons", []))
+        existing_cals = {
+            p.get("calendarEntityId")
+            for p in existing_persons
+            if isinstance(p, dict) and p.get("calendarEntityId")
+        }
+        missing_cals = [c for c in entry_calendars if c not in existing_cals]
+        if missing_cals:
+            existing_person_ids = {
+                p.get("personEntityId")
+                for p in existing_persons
+                if isinstance(p, dict) and p.get("personEntityId")
+            }
+            available_pids = [pid for pid in entry_persons if pid not in existing_person_ids]
+            additions = _build_persons_from_entry(self._hass, missing_cals, available_pids)
+            existing_ids = {str(p.get("id")) for p in existing_persons if isinstance(p, dict)}
+            start_color_idx = len(existing_persons)
+            for offset, add_person in enumerate(additions):
+                pid = add_person["id"]
+                if pid in existing_ids:
+                    pid = _slug_id(add_person["calendarEntityId"], existing_ids)
+                else:
+                    existing_ids.add(pid)
+                add_person["id"] = pid
+                add_person["color"] = PERSON_COLOR_SWATCHES[
+                    (start_color_idx + offset) % len(PERSON_COLOR_SWATCHES)
+                ]
+                existing_persons.append(add_person)
+
+        cfg["persons"] = existing_persons
+        self._config = cfg
+        await self._store.async_save(self._config)
+        return deepcopy(self._config)
+
+    async def async_save(self, next_config: dict[str, Any]) -> dict[str, Any]:
+        """Persist updated configuration coming from the Sidebar Panel / WebSocket API."""
+        sanitized = deepcopy(next_config)
+        sanitized.setdefault("version", 1)
+        sanitized.setdefault("timeZone", str(self._hass.config.time_zone or "Europe/Berlin"))
+        sanitized.setdefault("profiles", deepcopy(DEFAULT_PROFILES))
+        sanitized.setdefault("persons", [])
+        sanitized.setdefault("overlays", [])
+        sanitized.setdefault("rotationPatterns", deepcopy(DEFAULT_ROTATION_PATTERNS))
+        self._config = sanitized
+        await self._store.async_save(self._config)
+        return deepcopy(self._config)
+
+    async def async_update_heating_field(self, field: str, value: int) -> None:
+        """Update a single heating threshold field in storage (from number entities)."""
+        if self._config is None:
+            return
+        heating = self._config.setdefault("heating", {})
+        heating[field] = int(value)
+        await self._store.async_save(self._config)
+
+    def get_heating_settings(self, entry: ConfigEntry) -> HeatingSettings:
+        heating = (self._config or {}).get("heating", {})
+        return HeatingSettings(
+            min_setback_duration_min=int(
+                heating.get(
+                    "minSetbackDurationMin",
+                    _entry_val(entry, CONF_MIN_SETBACK_MIN, DEFAULT_MIN_SETBACK_MIN),
+                )
+            ),
+            preheat_lead_min=int(
+                heating.get(
+                    "preheatLeadMin",
+                    _entry_val(entry, CONF_PREHEAT_LEAD_MIN, DEFAULT_PREHEAT_LEAD_MIN),
+                )
+            ),
+            vacation_threshold_hours=int(
+                heating.get(
+                    "vacationThresholdHours",
+                    _entry_val(entry, CONF_VACATION_HOURS, DEFAULT_VACATION_HOURS),
+                )
+            ),
+            forecast_horizon_hours=int(
+                heating.get(
+                    "forecastHorizonHours",
+                    _entry_val(
+                        entry, CONF_FORECAST_HORIZON_HOURS, DEFAULT_FORECAST_HORIZON_HOURS
+                    ),
+                )
+            ),
+        )
+
+    def get_tracked_calendar_ids(self, entry: ConfigEntry) -> list[str]:
+        seen: set[str] = set()
+        result: list[str] = []
+        for p in (self._config or {}).get("persons", []):
+            if isinstance(p, dict):
+                cal = str(p.get("calendarEntityId") or "").strip()
+                if cal.startswith("calendar.") and cal not in seen:
+                    seen.add(cal)
+                    result.append(cal)
+        if not result:
+            for cal in _entry_val(entry, CONF_CALENDARS, []):
+                cal_str = str(cal).strip()
+                if cal_str.startswith("calendar.") and cal_str not in seen:
+                    seen.add(cal_str)
+                    result.append(cal_str)
+        return result
+
+    def get_tracked_person_ids(self, entry: ConfigEntry) -> list[str]:
+        seen: set[str] = set()
+        result: list[str] = []
+        for p in (self._config or {}).get("persons", []):
+            if isinstance(p, dict):
+                pid = str(p.get("personEntityId") or "").strip()
+                if pid.startswith("person.") and pid not in seen:
+                    seen.add(pid)
+                    result.append(pid)
+        for pid in _entry_val(entry, CONF_PERSONS, []):
+            pid_str = str(pid).strip()
+            if pid_str.startswith("person.") and pid_str not in seen:
+                seen.add(pid_str)
+                result.append(pid_str)
+        return result

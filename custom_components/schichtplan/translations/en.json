@@ -1,0 +1,88 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up SchichtPlan",
+        "description": "Select the household shift calendars and optional person entities for real-time occupancy overrides.",
+        "data": {
+          "calendars": "Shift calendars (calendar.*)",
+          "persons": "Persons for real presence (person.*)",
+          "min_setback_duration_min": "Minimum setback duration (min)",
+          "preheat_lead_min": "Preheat lead time before return (min)",
+          "vacation_threshold_hours": "Vacation threshold (h)",
+          "forecast_horizon_hours": "Forecast horizon (h)",
+          "show_sidebar": "Show SchichtPlan in Home Assistant sidebar",
+          "sidebar_title": "Sidebar title"
+        },
+        "data_description": {
+          "calendars": "All household calendar entities. Detailed person mapping can be customized at any time inside the sidebar panel.",
+          "persons": "Real presence (home) overrides the planned schedule immediately.",
+          "min_setback_duration_min": "Shorter empty gaps stay on Komfort to avoid wasteful cycling.",
+          "preheat_lead_min": "Switches to Wiederaufheizen this many minutes before planned return."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "SchichtPlan is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SchichtPlan Settings",
+        "description": "Adjust tracked calendars, person entities, and comfort-state thresholds.",
+        "data": {
+          "calendars": "Shift calendars (calendar.*)",
+          "persons": "Persons for real presence (person.*)",
+          "min_setback_duration_min": "Minimum setback duration (min)",
+          "preheat_lead_min": "Preheat lead time before return (min)",
+          "vacation_threshold_hours": "Vacation threshold (h)",
+          "forecast_horizon_hours": "Forecast horizon (h)",
+          "show_sidebar": "Show SchichtPlan in Home Assistant sidebar",
+          "sidebar_title": "Sidebar title"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "house_planned_empty": {
+        "name": "House planned empty"
+      },
+      "anyone_real_home": {
+        "name": "Anyone real home"
+      }
+    },
+    "sensor": {
+      "heating_comfort_status": {
+        "name": "Heating comfort status",
+        "state": {
+          "Komfort": "Komfort",
+          "Absenkung": "Absenkung",
+          "Wiederaufheizen": "Wiederaufheizen",
+          "Urlaub_abwesend": "Urlaub (abwesend)"
+        }
+      },
+      "next_departure": {
+        "name": "Next departure"
+      },
+      "next_return": {
+        "name": "Next return"
+      },
+      "empty_phase_duration": {
+        "name": "Empty phase duration"
+      }
+    },
+    "number": {
+      "min_setback_duration": {
+        "name": "Minimum setback duration"
+      },
+      "preheat_lead_time": {
+        "name": "Preheat lead time"
+      },
+      "vacation_threshold": {
+        "name": "Vacation threshold"
+      }
+    }
+  }
+}

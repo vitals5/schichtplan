@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Flame,
   Layers,
+  Menu,
   RefreshCw,
   Settings,
   Users,
@@ -31,6 +32,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
     activeTab,
     setActiveTab,
     connection,
+    isHAPanel,
+    haPanelNarrow,
+    toggleHASidebar,
     syncStatus,
     syncError,
     refreshCalendars,
@@ -86,7 +90,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
         <CheckCircle2 className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">Synchronisiert</span>
+        <span className="hidden sm:inline">
+          {isHAPanel ? 'HA Integration' : 'Synchronisiert'}
+        </span>
       </span>
     )
   }
@@ -96,8 +102,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-[#E5E4DF] bg-[#FFFFFF]/95 backdrop-blur-md dark:border-[#2C3038] dark:bg-[#191B1F]/95">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6">
-          {/* Brand */}
+          {/* Brand + optional HA mobile sidebar toggle */}
           <div className="flex items-center gap-2.5">
+            {isHAPanel && (
+              <button
+                type="button"
+                onClick={toggleHASidebar}
+                aria-label="Home Assistant Menü öffnen"
+                title="Home Assistant Seitenleiste öffnen"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] transition hover:bg-[#F7F7F5] hover:text-[#18181B] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] ${
+                  haPanelNarrow ? '' : 'md:hidden'
+                }`}
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+            )}
             <img
               src="./favicon.svg"
               alt="SchichtPlan"

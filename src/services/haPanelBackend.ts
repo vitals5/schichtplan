@@ -1,0 +1,347 @@
+import type {
+  AppConfig,
+  HAConnectionTestResult,
+  HADiscoveredEntity,
+  RawHACalendarEvent,
+  Stage2HASensorStates,
+} from '../types'
+import { addDays } from '../utils/timezone'
+import type {
+  CalendarBackend,
+  ExistingEventRef,
+  LiveStage2StatesResult,
+  WriteEventInput,
+} from './backendTypes'
+import type { HAPanelBridge, HAPanelRawState } from './haPanelBridge'
+
+interface HAPanelStatusWSResponse {
+  status?: {
+    heating_status?: string
+    heating_reason?: string
+    is_planned_empty_now?: boolean
+    is_anyone_real_home?: boolean
+    next_departure?: string | null
+    next_return?: string | null
+    current_or_next_duration_min?: number
+  } | null
+}
+
+function findFirstEntity(
+  byId: Map<string, HAPanelRawState>,
+  ids: string[],
+): HAPanelRawState | undefined {
+  for (const id of ids) {
+    const found = byId.get(id)
+    if (found) return found
+  }
+  return undefined
+}
+
+export class HAPanelBackend implements CalendarBackend {
+  private bridge: HAPanelBridge
+
+  constructor(bridge: HAPanelBridge) {
+    this.bridge = bridge
+  }
+
+  private async triggerSensorRefresh(): Promise<void> {
+    try {
+      await this.bridge.callWS({ type: 'schichtplan/refresh' })
+    } catch {
+      // Refresh is non-fatal when running against mock or older HA hosts
+    }
+  }
+
+  async testConnection(): Promise<HAConnectionTestResult> {
+    try {
+      await this.bridge.waitForHass()
+      const haCfg = this.bridge.getConfig()
+      const states = this.bridge.getStates()
+
+      const calendars: HADiscoveredEntity[] = []
+      const persons: HADiscoveredEntity[] = []
+      const climates: HADiscoveredEntity[] = []
+
+      for (const item of states) {
+        if (item.entity_id.startsWith('calendar.')) {
+          calendars.push({
+            entityId: item.entity_id,
+            domain: 'calendar',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+            supportedFeatures: item.attributes?.supported_features,
+          })
+        } else if (item.entity_id.startsWith('person.')) {
+          persons.push({
+            entityId: item.entity_id,
+            domain: 'person',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+          })
+        } else if (item.entity_id.startsWith('climate.')) {
+          climates.push({
+            entityId: item.entity_id,
+            domain: 'climate',
+            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+            state: item.state,
+          })
+        }
+      }
+
+      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+
+      return {
+        ok: true,
+        version: haCfg?.version,
+        locationName: haCfg?.location_name,
+        timeZone: haCfg?.time_zone,
+        calendars,
+        persons,
+        climates,
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        calendars: [],
+        persons: [],
+        climates: [],
+        error: err instanceof Error ? err.message : 'Home Assistant Panel-Bridge nicht bereit',
+      }
+    }
+  }
+
+  async fetchLiveStage2States(personEntityIds: string[]): Promise<LiveStage2StatesResult> {
+    await this.bridge.waitForHass()
+    const states = this.bridge.getStates()
+    const byId = new Map<string, HAPanelRawState>()
+    const climates: HADiscoveredEntity[] = []
+
+    for (const item of states) {
+      byId.set(item.entity_id, item)
+      if (item.entity_id.startsWith('climate.')) {
+        climates.push({
+          entityId: item.entity_id,
+          domain: 'climate',
+          friendlyName: item.attributes?.friendly_name ?? item.entity_id,
+          state: item.state,
+        })
+      }
+    }
+    climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+
+    const personStates: Record<string, string> = {}
+    for (const pid of personEntityIds) {
+      if (pid) {
+        personStates[pid] = byId.get(pid)?.state ?? 'unknown'
+      }
+    }
+
+    const heatingSensor = findFirstEntity(byId, [
+      'sensor.schichtplan_heating_comfort_status',
+      'sensor.schichtplan_heizung_komfort_status',
+    ])
+    const plannedEmptySensor = findFirstEntity(byId, [
+      'binary_sensor.schichtplan_house_planned_empty',
+      'binary_sensor.schichtplan_haus_geplant_leer',
+    ])
+    const realHomeSensor = findFirstEntity(byId, [
+      'binary_sensor.schichtplan_anyone_real_home',
+      'binary_sensor.schichtplan_jemand_real_zuhause',
+    ])
+    const nextDepSensor = findFirstEntity(byId, [
+      'sensor.schichtplan_next_departure',
+      'sensor.schichtplan_naechste_abfahrt',
+    ])
+    const nextRetSensor = findFirstEntity(byId, [
+      'sensor.schichtplan_next_return',
+      'sensor.schichtplan_naechste_rueckkehr',
+    ])
+    const durationSensor = findFirstEntity(byId, [
+      'sensor.schichtplan_empty_phase_duration',
+      'sensor.schichtplan_leerphase_dauer',
+    ])
+
+    let wsStatus: HAPanelStatusWSResponse['status'] = null
+    try {
+      const wsRes = await this.bridge.callWS<HAPanelStatusWSResponse>({
+        type: 'schichtplan/get_status',
+      })
+      wsStatus = wsRes?.status ?? null
+    } catch {
+      wsStatus = null
+    }
+
+    const haSensors: Stage2HASensorStates = {
+      installedInHA: Boolean(wsStatus || heatingSensor || plannedEmptySensor),
+      heatingStatus: wsStatus?.heating_status ?? heatingSensor?.state,
+      plannedEmpty:
+        wsStatus?.is_planned_empty_now !== undefined
+          ? wsStatus.is_planned_empty_now
+            ? 'on'
+            : 'off'
+          : plannedEmptySensor?.state,
+      realAnyoneHome:
+        wsStatus?.is_anyone_real_home !== undefined
+          ? wsStatus.is_anyone_real_home
+            ? 'on'
+            : 'off'
+          : realHomeSensor?.state,
+      nextDeparture: wsStatus?.next_departure ?? nextDepSensor?.state,
+      nextReturn: wsStatus?.next_return ?? nextRetSensor?.state,
+      emptyDurationMin:
+        wsStatus?.current_or_next_duration_min !== undefined
+          ? String(wsStatus.current_or_next_duration_min)
+          : durationSensor?.state,
+      reason: wsStatus?.heating_reason ?? heatingSensor?.attributes?.grund,
+    }
+
+    return {
+      personStates,
+      climates,
+      haSensors,
+    }
+  }
+
+  async fetchEvents(
+    entityId: string,
+    startIso: string,
+    endIso: string,
+  ): Promise<RawHACalendarEvent[]> {
+    await this.bridge.waitForHass()
+    const query = `start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
+    return this.bridge.callApi<RawHACalendarEvent[]>(
+      'GET',
+      `calendars/${encodeURIComponent(entityId)}?${query}`,
+    )
+  }
+
+  async createEvent(entityId: string, input: WriteEventInput): Promise<void> {
+    await this.bridge.waitForHass()
+    try {
+      await this.bridge.callWS({
+        type: 'calendar/event/create',
+        entity_id: entityId,
+        event: {
+          summary: input.summary,
+          description: input.description,
+          dtstart: input.dtstart,
+          dtend: input.dtend,
+        },
+      })
+    } catch {
+      const serviceBody: Record<string, string> = {
+        entity_id: entityId,
+        summary: input.summary,
+        description: input.description,
+      }
+      if (input.isAllDay) {
+        serviceBody.start_date = input.startDate
+        serviceBody.end_date = input.endDateExclusive ?? addDays(input.endDateInclusive, 1)
+      } else {
+        serviceBody.start_date_time = input.dtstart
+        serviceBody.end_date_time = input.dtend
+      }
+      await this.bridge.callService('calendar', 'create_event', serviceBody)
+    }
+    void this.triggerSensorRefresh()
+  }
+
+  private async resolveEventIdentity(
+    entityId: string,
+    existing: ExistingEventRef,
+  ): Promise<{ uid: string; recurrenceId?: string }> {
+    if (existing.uid) {
+      return { uid: existing.uid, recurrenceId: existing.recurrenceId }
+    }
+
+    const baseDate = existing.rawStart.slice(0, 10)
+    const searchStart = `${addDays(baseDate, -1)}T00:00:00Z`
+    const searchEnd = `${addDays(baseDate, 2)}T23:59:59Z`
+    const candidates = await this.fetchEvents(entityId, searchStart, searchEnd)
+
+    const match = candidates.find((ev) => {
+      const evStart = ev.start.dateTime ?? ev.start.date ?? ''
+      return (
+        ev.summary === existing.summary &&
+        (evStart === existing.rawStart || evStart.slice(0, 10) === baseDate)
+      )
+    })
+
+    if (!match?.uid) {
+      throw new Error(`Event-UID für "${existing.summary}" konnte nicht ermittelt werden.`)
+    }
+
+    return { uid: match.uid, recurrenceId: match.recurrence_id }
+  }
+
+  async deleteEvent(entityId: string, existing: ExistingEventRef): Promise<void> {
+    await this.bridge.waitForHass()
+    const { uid, recurrenceId } = await this.resolveEventIdentity(entityId, existing)
+    await this.bridge.callWS({
+      type: 'calendar/event/delete',
+      entity_id: entityId,
+      uid,
+      ...(recurrenceId
+        ? { recurrence_id: recurrenceId, recurrence_range: '' }
+        : {}),
+    })
+    void this.triggerSensorRefresh()
+  }
+
+  async updateEvent(
+    entityId: string,
+    existing: ExistingEventRef,
+    input: WriteEventInput,
+    supportedFeatures?: number,
+  ): Promise<'updated' | 'replaced'> {
+    await this.bridge.waitForHass()
+    const supportsDirectUpdate =
+      supportedFeatures === undefined || (supportedFeatures & 4) !== 0
+
+    if (supportsDirectUpdate) {
+      try {
+        const { uid, recurrenceId } = await this.resolveEventIdentity(entityId, existing)
+        await this.bridge.callWS({
+          type: 'calendar/event/update',
+          entity_id: entityId,
+          uid,
+          ...(recurrenceId
+            ? { recurrence_id: recurrenceId, recurrence_range: '' }
+            : {}),
+          event: {
+            summary: input.summary,
+            description: input.description,
+            dtstart: input.dtstart,
+            dtend: input.dtend,
+          },
+        })
+        void this.triggerSensorRefresh()
+        return 'updated'
+      } catch {
+        // Fallback to delete + create
+      }
+    }
+
+    await this.deleteEvent(entityId, existing)
+    await this.createEvent(entityId, input)
+    return 'replaced'
+  }
+
+  async loadRemoteConfig(_configEntityId: string): Promise<AppConfig | null> {
+    await this.bridge.waitForHass()
+    const res = await this.bridge.callWS<{ config?: AppConfig }>({
+      type: 'schichtplan/get_config',
+    })
+    return res?.config ?? null
+  }
+
+  async saveRemoteConfig(_configEntityId: string, config: AppConfig): Promise<void> {
+    await this.bridge.waitForHass()
+    await this.bridge.callWS({
+      type: 'schichtplan/save_config',
+      config: config as unknown as Record<string, unknown>,
+    })
+  }
+}

@@ -11,6 +11,8 @@ import { createDefaultAppConfig, DEFAULT_HEATING_CONFIG } from '../data/defaults
 import type { CalendarBackend, ExistingEventRef, WriteEventInput } from '../services/backendTypes'
 import { DemoBackend } from '../services/demoBackend'
 import { HAClient } from '../services/haClient'
+import { HAPanelBackend } from '../services/haPanelBackend'
+import { getHAPanelBridge } from '../services/haPanelBridge'
 import {
   downloadConfigBackup,
   loadCachedEvents,
@@ -18,6 +20,7 @@ import {
   loadStoredAppConfig,
   loadStoredConnection,
   loadStoredTheme,
+  normalizeAppConfig,
   saveCachedEvents,
   saveCachedOverlays,
   saveStoredAppConfig,
@@ -89,6 +92,8 @@ export interface SingleDayEditInput {
 interface AppContextValue {
   config: AppConfig
   connection: HAConnectionConfig
+  isHAPanel: boolean
+  haPanelNarrow: boolean
   theme: ThemePreference
   resolvedDark: boolean
   activeTab: AppTab
@@ -122,6 +127,8 @@ interface AppContextValue {
   setPaintMode: (enabled: boolean) => void
   setActiveStampProfileId: (id: string | 'eraser' | null) => void
   setTheme: (theme: ThemePreference) => void
+  toggleHASidebar: () => void
+  forceRefreshHASensors: () => Promise<void>
   dismissToast: (id: string) => void
   addToast: (kind: ToastItem['kind'], message: string) => void
 
@@ -182,9 +189,28 @@ function toExistingRef(ev: CalendarShiftEvent): ExistingEventRef {
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const panelBridge = useMemo(() => getHAPanelBridge(), [])
+  const isHAPanel = Boolean(panelBridge)
+
   const [config, setConfig] = useState<AppConfig>(() => loadStoredAppConfig())
-  const [connection, setConnection] = useState<HAConnectionConfig>(() => loadStoredConnection())
+  const [connection, setConnection] = useState<HAConnectionConfig>(() => {
+    if (panelBridge) {
+      return {
+        mode: 'ha_panel',
+        baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
+        accessToken: '',
+      }
+    }
+    return loadStoredConnection()
+  })
   const [theme, setThemeState] = useState<ThemePreference>(() => loadStoredTheme())
+  const [haPanelDarkMode, setHaPanelDarkMode] = useState<boolean>(
+    () => panelBridge?.getDarkMode() ?? false,
+  )
+  const [haPanelNarrow, setHaPanelNarrow] = useState<boolean>(
+    () => panelBridge?.isNarrow() ?? false,
+  )
+  const [panelReady, setPanelReady] = useState<boolean>(() => !panelBridge)
   const [systemDark, setSystemDark] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false
     return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -229,6 +255,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const demoBackendRef = useRef<DemoBackend>(new DemoBackend())
   const haClientRef = useRef<HAClient | null>(null)
+  const haPanelBackendRef = useRef<HAPanelBackend | null>(
+    panelBridge ? new HAPanelBackend(panelBridge) : null,
+  )
+  const panelHydratedRef = useRef(false)
+  const lastSavedPanelJsonRef = useRef('')
+
+  useEffect(() => {
+    if (!panelBridge) return
+    return panelBridge.subscribe((snap) => {
+      setHaPanelDarkMode(snap.darkMode)
+      setHaPanelNarrow(snap.narrow)
+    })
+  }, [panelBridge])
 
   // System dark mode listener
   useEffect(() => {
@@ -239,19 +278,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  const resolvedDark = theme === 'dark' || (theme === 'system' && systemDark)
+  const resolvedDark =
+    theme === 'dark' ||
+    (theme === 'system' && (isHAPanel ? haPanelDarkMode : systemDark))
 
   useEffect(() => {
     if (typeof document === 'undefined') return
     document.documentElement.classList.toggle('dark', resolvedDark)
   }, [resolvedDark])
 
-  // Persist config & connection & theme
+  // Persist config & connection & theme (standalone modes only)
   useEffect(() => {
+    if (isHAPanel) return
     saveStoredAppConfig(config)
-  }, [config])
+  }, [config, isHAPanel])
 
   useEffect(() => {
+    if (connection.mode === 'ha_panel') return
     saveStoredConnection(connection)
   }, [connection])
 
@@ -275,6 +318,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const getBackend = useCallback(
     (override?: HAConnectionConfig): CalendarBackend => {
       const target = override ?? connection
+      if (target.mode === 'ha_panel' && haPanelBackendRef.current) {
+        return haPanelBackendRef.current
+      }
       if (target.mode === 'demo') {
         return demoBackendRef.current
       }
@@ -307,6 +353,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [currentDate])
 
   const refreshCalendars = useCallback(async () => {
+    if (!panelReady) return
     if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
       setSyncStatus('offline')
       setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
@@ -401,6 +448,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     connection.baseUrl,
     connection.mode,
     getBackend,
+    panelReady,
   ])
 
   useEffect(() => {
@@ -427,6 +475,90 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void testConnectionAndDiscover()
     }
   }, [connection.mode, testConnectionAndDiscover])
+
+  // Hydrate central config and discover HA entities when embedded as an HA sidebar panel
+  useEffect(() => {
+    if (!panelBridge || !haPanelBackendRef.current) return
+    let cancelled = false
+    void (async () => {
+      try {
+        await panelBridge.waitForHass()
+        const remote = await haPanelBackendRef.current!.loadRemoteConfig('')
+        if (cancelled) return
+        if (remote) {
+          const normalized = normalizeAppConfig(remote)
+          lastSavedPanelJsonRef.current = JSON.stringify(normalized)
+          setConfig(normalized)
+        } else {
+          lastSavedPanelJsonRef.current = JSON.stringify(config)
+        }
+        await testConnectionAndDiscover({
+          mode: 'ha_panel',
+          baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
+          accessToken: '',
+        })
+      } catch (err) {
+        if (!cancelled) {
+          addToast(
+            'error',
+            err instanceof Error ? err.message : 'HA Panel-Initialisierung fehlgeschlagen.',
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          panelHydratedRef.current = true
+          setPanelReady(true)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelBridge])
+
+  // Auto-save configuration changes to Home Assistant .storage in Panel mode
+  useEffect(() => {
+    if (!isHAPanel || !panelReady || !panelHydratedRef.current || !haPanelBackendRef.current) {
+      return
+    }
+    const serialized = JSON.stringify(config)
+    if (serialized === lastSavedPanelJsonRef.current) return
+
+    const timer = window.setTimeout(() => {
+      void haPanelBackendRef.current
+        ?.saveRemoteConfig('', config)
+        .then(() => {
+          lastSavedPanelJsonRef.current = serialized
+        })
+        .catch((err) => {
+          addToast(
+            'error',
+            err instanceof Error
+              ? `Konfiguration konnte nicht in HA gespeichert werden: ${err.message}`
+              : 'Speichern in HA fehlgeschlagen.',
+          )
+        })
+    }, 600)
+
+    return () => window.clearTimeout(timer)
+  }, [addToast, config, isHAPanel, panelReady])
+
+  const toggleHASidebar = useCallback(() => {
+    panelBridge?.toggleSidebar()
+  }, [panelBridge])
+
+  const forceRefreshHASensors = useCallback(async () => {
+    if (panelBridge) {
+      try {
+        await panelBridge.callWS({ type: 'schichtplan/refresh' })
+      } catch {
+        // Ignore if WS refresh command is unavailable
+      }
+    }
+    await refreshCalendars()
+    addToast('success', 'Home-Assistant-Sensoren aktualisiert.')
+  }, [addToast, panelBridge, refreshCalendars])
 
   useEffect(() => {
     if (config.persons.length > 0 && !config.persons.some((p) => p.id === selectedPersonId)) {
@@ -1164,6 +1296,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value: AppContextValue = {
     config,
     connection,
+    isHAPanel,
+    haPanelNarrow,
     theme,
     resolvedDark,
     activeTab,
@@ -1196,6 +1330,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPaintMode,
     setActiveStampProfileId,
     setTheme,
+    toggleHASidebar,
+    forceRefreshHASensors,
     dismissToast,
     addToast,
     refreshCalendars,

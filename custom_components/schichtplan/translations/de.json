@@ -1,0 +1,88 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SchichtPlan einrichten",
+        "description": "Wähle deine Schicht-Kalender und optional die zugehörigen Personen für die Echtzeit-Anwesenheitslogik.",
+        "data": {
+          "calendars": "Schicht-Kalender (calendar.*)",
+          "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
+          "min_setback_duration_min": "Min. Absenkdauer (Min.)",
+          "preheat_lead_min": "Vorheizzeit vor Rückkehr (Min.)",
+          "vacation_threshold_hours": "Urlaub-Schwelle (Std.)",
+          "forecast_horizon_hours": "Prognose-Horizont (Std.)",
+          "show_sidebar": "SchichtPlan in der Home Assistant Seitenleiste anzeigen",
+          "sidebar_title": "Titel in der Seitenleiste"
+        },
+        "data_description": {
+          "calendars": "Alle local_calendar-Entitäten des Haushalts. Zusätzliche Zuordnungen lassen sich jederzeit direkt in der Seitenleiste anpassen.",
+          "persons": "Reale Anwesenheit (home) überstimmt den geplanten Status sofort.",
+          "min_setback_duration_min": "Kürzere Leerphasen bleiben auf Komfort (Durchheiz-Schutz).",
+          "preheat_lead_min": "Wechselt so viele Minuten vor der geplanten Rückkehr auf Wiederaufheizen."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "SchichtPlan ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SchichtPlan Einstellungen",
+        "description": "Kalender, Personen und Schwellenwerte für die Präsenz- und Komfort-Logik anpassen.",
+        "data": {
+          "calendars": "Schicht-Kalender (calendar.*)",
+          "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
+          "min_setback_duration_min": "Min. Absenkdauer (Min.)",
+          "preheat_lead_min": "Vorheizzeit vor Rückkehr (Min.)",
+          "vacation_threshold_hours": "Urlaub-Schwelle (Std.)",
+          "forecast_horizon_hours": "Prognose-Horizont (Std.)",
+          "show_sidebar": "SchichtPlan in der Home Assistant Seitenleiste anzeigen",
+          "sidebar_title": "Titel in der Seitenleiste"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "house_planned_empty": {
+        "name": "Haus geplant leer"
+      },
+      "anyone_real_home": {
+        "name": "Jemand real zu Hause"
+      }
+    },
+    "sensor": {
+      "heating_comfort_status": {
+        "name": "Heizung Komfort-Status",
+        "state": {
+          "Komfort": "Komfort",
+          "Absenkung": "Absenkung",
+          "Wiederaufheizen": "Wiederaufheizen",
+          "Urlaub_abwesend": "Urlaub (abwesend)"
+        }
+      },
+      "next_departure": {
+        "name": "Nächste Abfahrt"
+      },
+      "next_return": {
+        "name": "Nächste Rückkehr"
+      },
+      "empty_phase_duration": {
+        "name": "Leerphase Dauer"
+      }
+    },
+    "number": {
+      "min_setback_duration": {
+        "name": "Min. Absenkdauer"
+      },
+      "preheat_lead_time": {
+        "name": "Vorheizzeit"
+      },
+      "vacation_threshold": {
+        "name": "Urlaub-Schwelle"
+      }
+    }
+  }
+}

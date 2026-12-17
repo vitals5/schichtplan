@@ -246,12 +246,24 @@ export class HAClient implements CalendarBackend {
       }
     }
 
-    const heatingSensor = byId.get('sensor.schichtplan_heizung_komfort_status')
-    const plannedEmptySensor = byId.get('binary_sensor.schichtplan_haus_geplant_leer')
-    const realHomeSensor = byId.get('binary_sensor.schichtplan_jemand_real_zuhause')
-    const nextDepSensor = byId.get('sensor.schichtplan_naechste_abfahrt')
-    const nextRetSensor = byId.get('sensor.schichtplan_naechste_rueckkehr')
-    const durationSensor = byId.get('sensor.schichtplan_leerphase_dauer')
+    const heatingSensor =
+      byId.get('sensor.schichtplan_heating_comfort_status') ??
+      byId.get('sensor.schichtplan_heizung_komfort_status')
+    const plannedEmptySensor =
+      byId.get('binary_sensor.schichtplan_house_planned_empty') ??
+      byId.get('binary_sensor.schichtplan_haus_geplant_leer')
+    const realHomeSensor =
+      byId.get('binary_sensor.schichtplan_anyone_real_home') ??
+      byId.get('binary_sensor.schichtplan_jemand_real_zuhause')
+    const nextDepSensor =
+      byId.get('sensor.schichtplan_next_departure') ??
+      byId.get('sensor.schichtplan_naechste_abfahrt')
+    const nextRetSensor =
+      byId.get('sensor.schichtplan_next_return') ??
+      byId.get('sensor.schichtplan_naechste_rueckkehr')
+    const durationSensor =
+      byId.get('sensor.schichtplan_empty_phase_duration') ??
+      byId.get('sensor.schichtplan_leerphase_dauer')
     const autoToggle = byId.get('input_boolean.schichtplan_heizungsautomation_aktiv')
 
     const haSensors: Stage2HASensorStates = {

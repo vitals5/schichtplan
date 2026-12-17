@@ -131,7 +131,7 @@ export interface AppConfig {
   heating?: HeatingAutomationConfig
 }
 
-export type BackendMode = 'demo' | 'ha'
+export type BackendMode = 'demo' | 'ha' | 'ha_panel'
 
 export interface HAConnectionConfig {
   mode: BackendMode

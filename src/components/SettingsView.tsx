@@ -11,7 +11,9 @@ import {
   Monitor,
   Moon,
   PlugZap,
+  RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Sun,
   Upload,
 } from 'lucide-react'
@@ -24,6 +26,7 @@ export function SettingsView() {
   const {
     config,
     connection,
+    isHAPanel,
     theme,
     setTheme,
     updateConnection,
@@ -31,6 +34,7 @@ export function SettingsView() {
     discoveredCalendars,
     discoveredPersons,
     refreshCalendars,
+    forceRefreshHASensors,
     resetDemoData,
     exportBackupJson,
     importBackupConfig,
@@ -46,10 +50,11 @@ export function SettingsView() {
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<HAConnectionTestResult | null>(null)
   const [syncingConfig, setSyncingConfig] = useState(false)
+  const [refreshingSensors, setRefreshingSensors] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const currentOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://dein-user.github.io'
+    typeof window !== 'undefined' ? window.location.origin : 'https://vitals5.github.io'
 
   const corsYamlSnippet = `http:\n  cors_allowed_origins:\n    - ${currentOrigin}`
 
@@ -112,43 +117,78 @@ export function SettingsView() {
           <div>
             <h1 className="text-lg font-bold">Home Assistant Verbindung</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Direkte Verbindung über REST- &amp; WebSocket-API mit Long-Lived Access Token (lokal im Browser gespeichert).
+              {isHAPanel
+                ? 'Eingebettetes Sidebar-Panel: nutzt direkt deine aktive Home-Assistant-Sitzung ohne Access Token oder CORS.'
+                : 'Direkte Verbindung über REST- & WebSocket-API mit Long-Lived Access Token (oder direkt als HACS-Integration in Home Assistant).'}
             </p>
           </div>
 
-          {/* Mode Toggle */}
-          <div className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]">
-            <button
-              type="button"
-              onClick={() => updateConnection({ ...connection, mode: 'demo' })}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                connection.mode === 'demo'
-                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
-                  : 'text-[#52525B] dark:text-[#A1A1AA]'
-              }`}
-            >
-              Demo-Modus (lokal)
-            </button>
-            <button
-              type="button"
-              onClick={() => updateConnection({ ...connection, mode: 'ha' })}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                connection.mode === 'ha'
-                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
-                  : 'text-[#52525B] dark:text-[#A1A1AA]'
-              }`}
-            >
-              Home Assistant Live
-            </button>
-          </div>
+          {!isHAPanel && (
+            <div className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]">
+              <button
+                type="button"
+                onClick={() => updateConnection({ ...connection, mode: 'demo' })}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  connection.mode === 'demo'
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
+                    : 'text-[#52525B] dark:text-[#A1A1AA]'
+                }`}
+              >
+                Demo-Modus (lokal)
+              </button>
+              <button
+                type="button"
+                onClick={() => updateConnection({ ...connection, mode: 'ha' })}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  connection.mode === 'ha'
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
+                    : 'text-[#52525B] dark:text-[#A1A1AA]'
+                }`}
+              >
+                Home Assistant Live
+              </button>
+            </div>
+          )}
         </div>
 
-        {connection.mode === 'demo' ? (
+        {isHAPanel ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <p className="font-bold">
+                  Direkt mit Home Assistant verbunden (Sidebar-Panel)
+                </p>
+                <p className="mt-0.5 opacity-90">
+                  Kein Long-Lived Access Token und keine CORS-Konfiguration nötig. Profile, Personen, Rotationsmuster und Schwellenwerte werden automatisch zentral in Home Assistant (<code className="font-mono">.storage</code>) gespeichert und auf allen Geräten synchron gehalten.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={refreshingSensors}
+              onClick={async () => {
+                setRefreshingSensors(true)
+                try {
+                  await forceRefreshHASensors()
+                } finally {
+                  setRefreshingSensors(false)
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshingSensors ? 'animate-spin' : ''}`}
+              />
+              <span>HA-Sensoren jetzt aktualisieren</span>
+            </button>
+          </div>
+        ) : connection.mode === 'demo' ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
             <div>
               <p className="font-bold">Lokaler Demo-Modus aktiv</p>
               <p className="mt-0.5 opacity-90">
-                Alle Schichten, Urlaube und Feiertage laufen offline im Browser-Speicher. Schalte oben auf „Home Assistant Live“, um deine echte Instanz anzubinden.
+                Alle Schichten, Urlaube und Feiertage laufen offline im Browser-Speicher. Schalte oben auf „Home Assistant Live“, um deine echte Instanz anzubinden (oder installiere SchichtPlan direkt über HACS in Home Assistant).
               </p>
             </div>
             <button
@@ -334,40 +374,44 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* 2. CORS Configuration Helper */}
-      <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold">
-              CORS-Voraussetzung in Home Assistant
-            </h2>
-            <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Wenn die PWA auf GitHub Pages gehostet wird, muss diese Origin in{' '}
-              <code className="font-mono">configuration.yaml</code> freigeschaltet werden:
-            </p>
+      {/* 2. CORS Configuration Helper (only needed outside HA / GitHub Pages) */}
+      {!isHAPanel && (
+        <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold">
+                CORS-Voraussetzung in Home Assistant
+              </h2>
+              <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                Wenn die PWA auf GitHub Pages gehostet wird, muss diese Origin in{' '}
+                <code className="font-mono">configuration.yaml</code> freigeschaltet werden:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyCors()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>Kopieren</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyCors()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            <span>Kopieren</span>
-          </button>
-        </div>
-        <pre className="mt-3 overflow-x-auto rounded-xl bg-[#18181B] p-3.5 font-mono text-xs text-zinc-100">
-          {corsYamlSnippet}
-        </pre>
-      </section>
+          <pre className="mt-3 overflow-x-auto rounded-xl bg-[#18181B] p-3.5 font-mono text-xs text-zinc-100">
+            {corsYamlSnippet}
+          </pre>
+        </section>
+      )}
 
       {/* 3. Centralized Config Sync & JSON Backup */}
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <h2 className="text-base font-bold">Zentrale Konfigurationsspeicherung</h2>
         <p className="mt-0.5 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-          Synchronisiere Profile, Personen und Muster zwischen PC &amp; Smartphone per JSON-Backup oder über ein verstecktes HA-Config-Event (ohne Access Token).
+          {isHAPanel
+            ? 'Alle Einstellungen werden automatisch zentral in Home Assistant (.storage) gespeichert. Zusätzlich kannst du jederzeit ein portables JSON-Backup exportieren oder importieren.'
+            : 'Synchronisiere Profile, Personen und Muster zwischen PC & Smartphone per JSON-Backup oder über ein verstecktes HA-Config-Event (ohne Access Token).'}
         </p>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className={`mt-4 grid grid-cols-1 gap-4 ${isHAPanel ? '' : 'lg:grid-cols-2'}`}>
           {/* JSON File Backup */}
           <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]">
             <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B] dark:text-[#A1A1AA]">
@@ -403,74 +447,76 @@ export function SettingsView() {
             </div>
           </div>
 
-          {/* HA Backend Config-Event Sync */}
-          <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B] dark:text-[#A1A1AA]">
-              HA Backend Config-Sync (Sentinel-Event)
-            </h3>
-            <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-              Speichert die Konfiguration am <code className="font-mono">01.01.2000</code> in einem gewählten <code className="font-mono">local_calendar</code> (im Planer ausgeblendet).
-            </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <select
-                value={config.configSyncEntityId ?? config.persons[0]?.calendarEntityId ?? ''}
-                onChange={(e) => updateAppSettings({ configSyncEntityId: e.target.value })}
-                className="flex-1 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 font-mono text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
-              >
-                {Array.from(
-                  new Set([
-                    ...config.persons.map((p) => p.calendarEntityId),
-                    ...discoveredCalendars.map((c) => c.entityId),
-                  ]),
-                )
-                  .filter(Boolean)
-                  .map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={syncingConfig}
-                onClick={async () => {
-                  setSyncingConfig(true)
-                  try {
-                    await pushConfigToHA()
-                  } finally {
-                    setSyncingConfig(false)
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
-              >
-                <CloudUpload className="h-3.5 w-3.5" />
-                <span>In HA speichern (Push)</span>
-              </button>
-              <button
-                type="button"
-                disabled={syncingConfig}
-                onClick={async () => {
-                  setSyncingConfig(true)
-                  try {
-                    await pullConfigFromHA()
-                  } finally {
-                    setSyncingConfig(false)
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold hover:bg-[#F7F7F5] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B]"
-              >
-                <CloudDownload className="h-3.5 w-3.5" />
-                <span>Aus HA laden (Pull)</span>
-              </button>
-            </div>
-            {config.lastConfigSyncedAt && (
-              <p className="mt-2 font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                Letzter Sync: {new Date(config.lastConfigSyncedAt).toLocaleString('de-DE')}
+          {/* HA Backend Config-Event Sync (standalone GitHub Pages fallback) */}
+          {!isHAPanel && (
+            <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#52525B] dark:text-[#A1A1AA]">
+                HA Backend Config-Sync (Sentinel-Event)
+              </h3>
+              <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                Speichert die Konfiguration am <code className="font-mono">01.01.2000</code> in einem gewählten <code className="font-mono">local_calendar</code> (im Planer ausgeblendet).
               </p>
-            )}
-          </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <select
+                  value={config.configSyncEntityId ?? config.persons[0]?.calendarEntityId ?? ''}
+                  onChange={(e) => updateAppSettings({ configSyncEntityId: e.target.value })}
+                  className="flex-1 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 font-mono text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
+                >
+                  {Array.from(
+                    new Set([
+                      ...config.persons.map((p) => p.calendarEntityId),
+                      ...discoveredCalendars.map((c) => c.entityId),
+                    ]),
+                  )
+                    .filter(Boolean)
+                    .map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncingConfig}
+                  onClick={async () => {
+                    setSyncingConfig(true)
+                    try {
+                      await pushConfigToHA()
+                    } finally {
+                      setSyncingConfig(false)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  <span>In HA speichern (Push)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingConfig}
+                  onClick={async () => {
+                    setSyncingConfig(true)
+                    try {
+                      await pullConfigFromHA()
+                    } finally {
+                      setSyncingConfig(false)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold hover:bg-[#F7F7F5] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B]"
+                >
+                  <CloudDownload className="h-3.5 w-3.5" />
+                  <span>Aus HA laden (Pull)</span>
+                </button>
+              </div>
+              {config.lastConfigSyncedAt && (
+                <p className="mt-2 font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                  Letzter Sync: {new Date(config.lastConfigSyncedAt).toLocaleString('de-DE')}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

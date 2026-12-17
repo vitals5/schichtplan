@@ -1,0 +1,346 @@
+"""Unit tests for SchichtPlan custom component engine, metadata, icons, and translations."""
+
+from __future__ import annotations
+
+from datetime import datetime
+import importlib.util
+import json
+from pathlib import Path
+import py_compile
+import sys
+import types
+import unittest
+from zoneinfo import ZoneInfo
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+COMP_DIR = ROOT / "custom_components" / "schichtplan"
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def _load_engine_module():
+    pkg_parent = types.ModuleType("custom_components")
+    pkg_parent.__path__ = [str(ROOT / "custom_components")]
+    pkg_comp = types.ModuleType("custom_components.schichtplan")
+    pkg_comp.__path__ = [str(COMP_DIR)]
+    sys.modules.setdefault("custom_components", pkg_parent)
+    sys.modules["custom_components.schichtplan"] = pkg_comp
+
+    const_spec = importlib.util.spec_from_file_location(
+        "custom_components.schichtplan.const", COMP_DIR / "const.py"
+    )
+    assert const_spec and const_spec.loader
+    const_mod = importlib.util.module_from_spec(const_spec)
+    sys.modules["custom_components.schichtplan.const"] = const_mod
+    const_spec.loader.exec_module(const_mod)
+
+    eng_spec = importlib.util.spec_from_file_location(
+        "custom_components.schichtplan.engine", COMP_DIR / "engine.py"
+    )
+    assert eng_spec and eng_spec.loader
+    eng_mod = importlib.util.module_from_spec(eng_spec)
+    sys.modules["custom_components.schichtplan.engine"] = eng_mod
+    eng_spec.loader.exec_module(eng_mod)
+    return eng_mod
+
+
+ENGINE = _load_engine_module()
+HeatingSettings = ENGINE.HeatingSettings
+evaluate_household_presence = ENGINE.evaluate_household_presence
+
+
+def make_payload(
+    profile_id: str,
+    person_id: str,
+    short_code: str,
+    before_min: int,
+    after_min: int,
+    is_home: bool = False,
+) -> str:
+    return json.dumps(
+        {
+            "schema": 1,
+            "profileId": profile_id,
+            "personId": person_id,
+            "shortCode": short_code,
+            "commuteBeforeMin": before_min,
+            "commuteAfterMin": after_min,
+            "isHomePresence": is_home,
+            "plannedAwayStartOffsetMin": 0 if is_home else -before_min,
+            "plannedAwayEndOffsetMin": 0 if is_home else after_min,
+            "notes": "",
+        }
+    )
+
+
+def key_paths(obj: object, prefix: str = "") -> set[str]:
+    if not isinstance(obj, dict):
+        return {prefix}
+    out: set[str] = set()
+    for k, v in obj.items():
+        nxt = f"{prefix}.{k}" if prefix else str(k)
+        out |= key_paths(v, nxt)
+    return out
+
+
+class SchichtPlanEngineTests(unittest.TestCase):
+    def test_komfort_absenkung_wiederaufheizen(self) -> None:
+        early_v = {
+            "summary": "F - Frühschicht",
+            "start": "2026-12-18T06:00:00+01:00",
+            "end": "2026-12-18T14:00:00+01:00",
+            "description": make_payload("early", "viktor", "F", 25, 25, False),
+        }
+        early_a = {
+            "summary": "F - Frühschicht",
+            "start": "2026-12-18T06:00:00+01:00",
+            "end": "2026-12-18T14:00:00+01:00",
+            "description": make_payload("early", "anna", "F", 25, 25, False),
+        }
+        agenda = {
+            "calendar.schicht_viktor": [early_v],
+            "calendar.schicht_anna": [early_a],
+        }
+        cals = ["calendar.schicht_viktor", "calendar.schicht_anna"]
+        away = {"person.viktor": "not_home", "person.anna": "not_home"}
+        settings = HeatingSettings()
+
+        before = evaluate_household_presence(
+            datetime(2026, 12, 18, 5, 0, tzinfo=BERLIN),
+            cals,
+            agenda,
+            away,
+            settings,
+            BERLIN,
+        )
+        self.assertFalse(before.is_planned_empty_now)
+        self.assertEqual(before.heating_status, "Komfort")
+        self.assertEqual(before.minutes_until_departure, 35)
+        self.assertEqual(before.current_or_next_duration_min, 530)
+
+        mid = evaluate_household_presence(
+            datetime(2026, 12, 18, 10, 0, tzinfo=BERLIN),
+            cals,
+            agenda,
+            away,
+            settings,
+            BERLIN,
+        )
+        self.assertTrue(mid.is_planned_empty_now)
+        self.assertEqual(mid.heating_status, "Absenkung")
+        self.assertEqual(mid.current_or_next_duration_min, 530)
+
+        preheat = evaluate_household_presence(
+            datetime(2026, 12, 18, 13, 45, tzinfo=BERLIN),
+            cals,
+            agenda,
+            away,
+            settings,
+            BERLIN,
+        )
+        self.assertTrue(preheat.is_planned_empty_now)
+        self.assertEqual(preheat.current_or_next_duration_min, 530)
+        self.assertEqual(preheat.minutes_until_return, 40)
+        self.assertEqual(preheat.heating_status, "Wiederaufheizen")
+
+    def test_real_presence_override(self) -> None:
+        early = {
+            "summary": "F - Frühschicht",
+            "start": "2026-12-18T06:00:00+01:00",
+            "end": "2026-12-18T14:00:00+01:00",
+            "description": make_payload("early", "viktor", "F", 25, 25, False),
+        }
+        res = evaluate_household_presence(
+            datetime(2026, 12, 18, 10, 0, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {"calendar.schicht_viktor": [early], "calendar.schicht_anna": [early]},
+            {"person.viktor": "home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertTrue(res.is_planned_empty_now)
+        self.assertTrue(res.is_anyone_real_home)
+        self.assertTrue(res.real_presence_override_active)
+        self.assertEqual(res.heating_status, "Komfort")
+
+    def test_short_gap_durchheizen(self) -> None:
+        early = {
+            "summary": "F - Frühschicht",
+            "start": "2026-12-18T06:00:00+01:00",
+            "end": "2026-12-18T14:00:00+01:00",
+            "description": make_payload("early", "viktor", "F", 25, 25, False),
+        }
+        late = {
+            "summary": "S - Spätschicht",
+            "start": "2026-12-18T14:00:00+01:00",
+            "end": "2026-12-18T22:00:00+01:00",
+            "description": make_payload("late", "anna", "S", 25, 25, False),
+        }
+        res = evaluate_household_presence(
+            datetime(2026, 12, 18, 13, 50, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {"calendar.schicht_viktor": [early], "calendar.schicht_anna": [late]},
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertTrue(res.is_planned_empty_now)
+        self.assertEqual(res.current_or_next_duration_min, 50)
+        self.assertEqual(res.heating_status, "Komfort")
+
+    def test_vacation_vs_mixed_and_sentinel_plaintext(self) -> None:
+        vac = {
+            "summary": "U - Urlaub",
+            "start": "2026-12-20",
+            "end": "2026-12-22",
+            "description": make_payload("vacation_away", "viktor", "U", 0, 0, False),
+        }
+        sentinel = {
+            "summary": "__SCHICHTPLAN_PWA_CONFIG__",
+            "start": "2000-01-01",
+            "end": "2000-01-02",
+            "description": '{"configSchema":1}',
+        }
+        plain_shift = {
+            "summary": "Frühdienst manuell",
+            "start": "2026-12-20T06:00:00+01:00",
+            "end": "2026-12-20T14:00:00+01:00",
+            "description": "Manueller Termin ohne JSON",
+        }
+        both_vac = evaluate_household_presence(
+            datetime(2026, 12, 20, 12, 0, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {"calendar.schicht_viktor": [vac], "calendar.schicht_anna": [vac]},
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertEqual(both_vac.heating_status, "Urlaub_abwesend")
+
+        mixed = evaluate_household_presence(
+            datetime(2026, 12, 20, 10, 0, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {
+                "calendar.schicht_viktor": [vac, sentinel],
+                "calendar.schicht_anna": [plain_shift],
+            },
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertTrue(mixed.is_planned_empty_now)
+        self.assertEqual(mixed.current_or_next_duration_min, 480)
+        self.assertEqual(mixed.heating_status, "Absenkung")
+
+    def test_night_shift_rollover_home_presence_and_dst(self) -> None:
+        night = {
+            "summary": "N - Nachtschicht",
+            "start": "2026-12-18T22:00:00+01:00",
+            "end": "2026-12-19T06:00:00+01:00",
+            "description": make_payload("night", "viktor", "N", 25, 25, False),
+        }
+        res = evaluate_household_presence(
+            datetime(2026, 12, 19, 2, 30, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {"calendar.schicht_viktor": [night], "calendar.schicht_anna": [night]},
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertTrue(res.is_planned_empty_now)
+        self.assertEqual(res.heating_status, "Absenkung")
+        self.assertEqual(res.current_or_next_duration_min, 530)
+
+        # Home-presence override blocks empty house during Dec 18 (23:00 inside Dec 18 all-day)
+        home_ev = {
+            "summary": "UH - Urlaub (zu Hause)",
+            "start": "2026-12-18",
+            "end": "2026-12-19",
+            "description": make_payload("vacation_home", "anna", "UH", 0, 0, True),
+        }
+        prot_before_midnight = evaluate_household_presence(
+            datetime(2026, 12, 18, 23, 0, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {
+                "calendar.schicht_viktor": [night],
+                "calendar.schicht_anna": [night, home_ev],
+            },
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertFalse(prot_before_midnight.is_planned_empty_now)
+        self.assertEqual(prot_before_midnight.heating_status, "Komfort")
+
+        # Covering Dec 18-19 keeps 02:30 Dec 19 protected as Komfort
+        home_ev_2d = {
+            "summary": "UH - Urlaub (zu Hause)",
+            "start": "2026-12-18",
+            "end": "2026-12-20",
+            "description": make_payload("vacation_home", "anna", "UH", 0, 0, True),
+        }
+        prot_after_midnight = evaluate_household_presence(
+            datetime(2026, 12, 19, 2, 30, tzinfo=BERLIN),
+            ["calendar.schicht_viktor", "calendar.schicht_anna"],
+            {
+                "calendar.schicht_viktor": [night],
+                "calendar.schicht_anna": [night, home_ev_2d],
+            },
+            {"person.viktor": "not_home", "person.anna": "not_home"},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertFalse(prot_after_midnight.is_planned_empty_now)
+        self.assertEqual(prot_after_midnight.heating_status, "Komfort")
+
+        # DST spring forward (2027-03-28: 02:00 jumps to 03:00 -> 23h day = 1380 min)
+        dst_vac = {
+            "summary": "U - Urlaub",
+            "start": "2027-03-28",
+            "end": "2027-03-29",
+            "description": make_payload("vacation_away", "viktor", "U", 0, 0, False),
+        }
+        dst_res = evaluate_household_presence(
+            datetime(2027, 3, 28, 12, 0, tzinfo=BERLIN),
+            ["calendar.schicht_viktor"],
+            {"calendar.schicht_viktor": [dst_vac]},
+            {},
+            HeatingSettings(),
+            BERLIN,
+        )
+        self.assertTrue(dst_res.is_planned_empty_now)
+        self.assertEqual(dst_res.current_or_next_duration_min, 1380)
+
+
+class SchichtPlanPackagingTests(unittest.TestCase):
+    def test_manifest_hacs_and_translations(self) -> None:
+        hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
+        self.assertEqual(hacs["name"], "SchichtPlan")
+
+        manifest = json.loads((COMP_DIR / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["domain"], "schichtplan")
+        self.assertTrue(manifest["config_flow"])
+        self.assertTrue(manifest["single_config_entry"])
+        self.assertIn("panel_custom", manifest["dependencies"])
+
+        de = json.loads((COMP_DIR / "translations" / "de.json").read_text(encoding="utf-8"))
+        en = json.loads((COMP_DIR / "translations" / "en.json").read_text(encoding="utf-8"))
+        self.assertEqual(key_paths(de), key_paths(en))
+
+        self.assertFalse((COMP_DIR / "strings.json").exists())
+
+        with Image.open(COMP_DIR / "brand" / "icon.png") as im:
+            self.assertEqual(im.size, (256, 256))
+        with Image.open(COMP_DIR / "brand" / "icon@2x.png") as im2:
+            self.assertEqual(im2.size, (512, 512))
+
+    def test_python_files_compile(self) -> None:
+        py_files = sorted(COMP_DIR.glob("*.py"))
+        self.assertGreaterEqual(len(py_files), 8)
+        for path in py_files:
+            py_compile.compile(str(path), doraise=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

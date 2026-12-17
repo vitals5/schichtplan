@@ -38,6 +38,26 @@ function safeStorage(): Storage | null {
   }
 }
 
+export function normalizeAppConfig(raw?: Partial<AppConfig> | null): AppConfig {
+  const defaults = createDefaultAppConfig()
+  if (!raw || typeof raw !== 'object') return defaults
+  return {
+    version: 1,
+    timeZone: typeof raw.timeZone === 'string' && raw.timeZone ? raw.timeZone : defaults.timeZone,
+    profiles:
+      Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : defaults.profiles,
+    persons: Array.isArray(raw.persons) ? raw.persons : defaults.persons,
+    overlays: Array.isArray(raw.overlays) ? raw.overlays : defaults.overlays,
+    rotationPatterns:
+      Array.isArray(raw.rotationPatterns) && raw.rotationPatterns.length > 0
+        ? raw.rotationPatterns
+        : defaults.rotationPatterns,
+    configSyncEntityId: raw.configSyncEntityId ?? defaults.configSyncEntityId,
+    lastConfigSyncedAt: raw.lastConfigSyncedAt,
+    heating: mergeHeatingConfig(raw.heating),
+  }
+}
+
 export function loadStoredAppConfig(): AppConfig {
   const s = safeStorage()
   const raw = s?.getItem(CONFIG_KEY)
@@ -50,20 +70,7 @@ export function loadStoredAppConfig(): AppConfig {
       Array.isArray(parsed.profiles) &&
       Array.isArray(parsed.persons)
     ) {
-      const defaults = createDefaultAppConfig()
-      return {
-        version: 1,
-        timeZone: parsed.timeZone || defaults.timeZone,
-        profiles: parsed.profiles.length > 0 ? parsed.profiles : defaults.profiles,
-        persons: parsed.persons,
-        overlays: Array.isArray(parsed.overlays) ? parsed.overlays : defaults.overlays,
-        rotationPatterns: Array.isArray(parsed.rotationPatterns)
-          ? parsed.rotationPatterns
-          : defaults.rotationPatterns,
-        configSyncEntityId: parsed.configSyncEntityId ?? defaults.configSyncEntityId,
-        lastConfigSyncedAt: parsed.lastConfigSyncedAt,
-        heating: mergeHeatingConfig(parsed.heating),
-      }
+      return normalizeAppConfig(parsed)
     }
   } catch {
     // fallback
@@ -92,6 +99,7 @@ export function loadStoredConnection(): HAConnectionConfig {
 }
 
 export function saveStoredConnection(conn: HAConnectionConfig): void {
+  if (conn.mode === 'ha_panel') return
   safeStorage()?.setItem(CONNECTION_KEY, JSON.stringify(conn))
 }
 

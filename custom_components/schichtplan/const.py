@@ -1,0 +1,46 @@
+"""Constants for the SchichtPlan Home Assistant integration."""
+
+from __future__ import annotations
+
+from typing import Final
+
+DOMAIN: Final = "schichtplan"
+VERSION: Final = "1.0.0"
+
+STATIC_URL_PATH: Final = "/schichtplan_static"
+PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
+
+STORAGE_KEY: Final = "schichtplan.config"
+STORAGE_VERSION: Final = 1
+
+CONFIG_SENTINEL_SUMMARY: Final = "__SCHICHTPLAN_PWA_CONFIG__"
+
+CONF_CALENDARS: Final = "calendars"
+CONF_PERSONS: Final = "persons"
+CONF_MIN_SETBACK_MIN: Final = "min_setback_duration_min"
+CONF_PREHEAT_LEAD_MIN: Final = "preheat_lead_min"
+CONF_VACATION_HOURS: Final = "vacation_threshold_hours"
+CONF_FORECAST_HORIZON_HOURS: Final = "forecast_horizon_hours"
+CONF_REFRESH_INTERVAL_MIN: Final = "refresh_interval_min"
+CONF_SHOW_SIDEBAR: Final = "show_sidebar"
+CONF_SIDEBAR_TITLE: Final = "sidebar_title"
+
+DEFAULT_MIN_SETBACK_MIN: Final = 90
+DEFAULT_PREHEAT_LEAD_MIN: Final = 60
+DEFAULT_VACATION_HOURS: Final = 24
+DEFAULT_FORECAST_HORIZON_HOURS: Final = 72
+DEFAULT_REFRESH_INTERVAL_MIN: Final = 5
+DEFAULT_SHOW_SIDEBAR: Final = True
+DEFAULT_SIDEBAR_TITLE: Final = "SchichtPlan"
+
+STATUS_KOMFORT: Final = "Komfort"
+STATUS_ABSENKUNG: Final = "Absenkung"
+STATUS_WIEDERAUFHEIZEN: Final = "Wiederaufheizen"
+STATUS_URLAUB_ABWESEND: Final = "Urlaub_abwesend"
+
+HEATING_STATUS_OPTIONS: Final[list[str]] = [
+    STATUS_KOMFORT,
+    STATUS_ABSENKUNG,
+    STATUS_WIEDERAUFHEIZEN,
+    STATUS_URLAUB_ABWESEND,
+]
