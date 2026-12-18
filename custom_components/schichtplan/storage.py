@@ -50,6 +50,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 25,
         "commuteAfterMin": 25,
         "isHomePresence": False,
+        "category": "work",
+        "breakMin": 0,
     },
     {
         "id": "late",
@@ -63,6 +65,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 25,
         "commuteAfterMin": 25,
         "isHomePresence": False,
+        "category": "work",
+        "breakMin": 0,
     },
     {
         "id": "night",
@@ -76,6 +80,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 25,
         "commuteAfterMin": 25,
         "isHomePresence": False,
+        "category": "work",
+        "breakMin": 0,
     },
     {
         "id": "homeoffice",
@@ -89,6 +95,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 0,
         "commuteAfterMin": 0,
         "isHomePresence": True,
+        "category": "work",
+        "breakMin": 30,
     },
     {
         "id": "vacation_away",
@@ -100,6 +108,9 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 0,
         "commuteAfterMin": 0,
         "isHomePresence": False,
+        "category": "vacation",
+        "breakMin": 0,
+        "vacationWeight": 1,
     },
     {
         "id": "vacation_home",
@@ -111,6 +122,9 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 0,
         "commuteAfterMin": 0,
         "isHomePresence": True,
+        "category": "vacation",
+        "breakMin": 0,
+        "vacationWeight": 1,
     },
     {
         "id": "off",
@@ -122,6 +136,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 0,
         "commuteAfterMin": 0,
         "isHomePresence": True,
+        "category": "off",
+        "breakMin": 0,
     },
     {
         "id": "sick",
@@ -133,6 +149,8 @@ DEFAULT_PROFILES: list[dict[str, Any]] = [
         "commuteBeforeMin": 0,
         "commuteAfterMin": 0,
         "isHomePresence": True,
+        "category": "sick",
+        "breakMin": 0,
     },
 ]
 

@@ -66,7 +66,13 @@ import {
   todayYmd,
 } from '../utils/timezone'
 
-export type AppTab = 'planner' | 'profiles' | 'household' | 'presence' | 'settings'
+export type AppTab =
+  | 'planner'
+  | 'stats'
+  | 'profiles'
+  | 'household'
+  | 'presence'
+  | 'settings'
 export type PlannerViewMode = 'month' | 'week'
 export type PlannerScopeMode = 'household' | 'single'
 
@@ -87,6 +93,7 @@ export interface SingleDayEditInput {
   endTime: string
   commuteBeforeMin: number
   commuteAfterMin: number
+  breakMin?: number
   isHomePresence: boolean
   notes: string
   existingEvent?: CalendarShiftEvent
@@ -109,10 +116,14 @@ interface AppContextValue {
   scopeMode: PlannerScopeMode
   selectedPersonId: string
   currentDate: string
+  statsYear: number
   paintMode: boolean
   activeStampProfileId: string | 'eraser' | null
   eventsByCalendar: Record<string, CalendarShiftEvent[]>
   overlayEvents: OverlayEvent[]
+  yearEventsByCalendar: Record<string, CalendarShiftEvent[]>
+  yearOverlayEvents: OverlayEvent[]
+  yearStatsLoading: boolean
   syncStatus: SyncStatus
   syncError: string | null
   lastSyncedAt: string | null
@@ -129,6 +140,7 @@ interface AppContextValue {
   setScopeMode: (mode: PlannerScopeMode) => void
   setSelectedPersonId: (personId: string) => void
   setCurrentDate: (dateStr: string) => void
+  setStatsYear: (year: number) => void
   navigatePeriod: (delta: number) => void
   goToday: () => void
   setPaintMode: (enabled: boolean) => void
@@ -140,6 +152,7 @@ interface AppContextValue {
   addToast: (kind: ToastItem['kind'], message: string) => void
 
   refreshCalendars: () => Promise<void>
+  refreshYearCalendars: (yearOverride?: number) => Promise<void>
   syncNow: (options?: { showToast?: boolean }) => Promise<void>
   testConnectionAndDiscover: (overrideConn?: HAConnectionConfig) => Promise<HAConnectionTestResult>
   connectToHomeAssistant: (baseUrl: string, accessToken: string) => Promise<HAConnectionTestResult>
@@ -376,6 +389,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentDate, setCurrentDate] = useState<string>(() =>
     todayYmd(loadStoredAppConfig().timeZone),
   )
+  const [statsYear, setStatsYear] = useState<number>(() =>
+    parseYmd(todayYmd(loadStoredAppConfig().timeZone)).year,
+  )
   const [paintMode, setPaintMode] = useState<boolean>(true)
   const [activeStampProfileId, setActiveStampProfileId] = useState<string | 'eraser' | null>(
     () => loadStoredAppConfig().profiles[0]?.id ?? 'early',
@@ -387,6 +403,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() =>
     isHAConfigured && !panelBridge ? [] : loadCachedOverlays(),
   )
+  const [yearEventsByCalendar, setYearEventsByCalendar] = useState<
+    Record<string, CalendarShiftEvent[]>
+  >(() => (isHAConfigured && !panelBridge ? {} : loadCachedEvents()))
+  const [yearOverlayEvents, setYearOverlayEvents] = useState<OverlayEvent[]>(() =>
+    isHAConfigured && !panelBridge ? [] : loadCachedOverlays(),
+  )
+  const [yearStatsLoading, setYearStatsLoading] = useState<boolean>(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
@@ -406,10 +429,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(id)
   }, [])
 
+  useEffect(() => {
+    const yr = parseYmd(currentDate).year
+    setStatsYear((prev) => (prev === yr ? prev : yr))
+  }, [currentDate])
+
   const configRef = useRef<AppConfig>(config)
   configRef.current = config
   const eventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(eventsByCalendar)
   eventsByCalendarRef.current = eventsByCalendar
+  const yearEventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(
+    yearEventsByCalendar,
+  )
+  yearEventsByCalendarRef.current = yearEventsByCalendar
+  const statsYearRef = useRef<number>(statsYear)
+  statsYearRef.current = statsYear
 
   const demoBackendRef = useRef<DemoBackend>(new DemoBackend())
   const haClientRef = useRef<HAClient | null>(null)
@@ -648,6 +682,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshCalendars()
   }, [refreshCalendars])
+
+  const refreshYearCalendars = useCallback(
+    async (yearOverride?: number) => {
+      if (!backendReady) return
+      if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
+        return
+      }
+      const targetYear = yearOverride ?? statsYearRef.current
+      const startIso = `${addDays(`${targetYear}-01-01`, -6)}T00:00:00Z`
+      const endIso = `${addDays(`${targetYear}-12-31`, 6)}T23:59:59Z`
+      const backend = getBackend()
+
+      setYearStatsLoading(true)
+      try {
+        const nextYearEvents: Record<string, CalendarShiftEvent[]> = {}
+        await Promise.all(
+          config.persons.map(async (person) => {
+            if (!person.calendarEntityId) return
+            const rawEvents = await backend.fetchEvents(
+              person.calendarEntityId,
+              startIso,
+              endIso,
+            )
+            const parsed: CalendarShiftEvent[] = []
+            for (const raw of rawEvents) {
+              const ev = rawHAEventToShiftEvent(
+                raw,
+                person.calendarEntityId,
+                person.id,
+                config.timeZone,
+                config.profiles,
+              )
+              if (ev) parsed.push(ev)
+            }
+            nextYearEvents[person.calendarEntityId] = parsed
+          }),
+        )
+
+        const nextYearOverlays: OverlayEvent[] = []
+        await Promise.all(
+          config.overlays
+            .filter((o) => o.enabled && o.entityId)
+            .map(async (overlay) => {
+              try {
+                const rawEvents = await backend.fetchEvents(overlay.entityId, startIso, endIso)
+                for (const raw of rawEvents) {
+                  const ev = rawHAEventToOverlayEvent(raw, overlay, config.timeZone)
+                  if (ev) nextYearOverlays.push(ev)
+                }
+              } catch {
+                // Non-fatal per-overlay fetch error
+              }
+            }),
+        )
+
+        if (targetYear === statsYearRef.current) {
+          yearEventsByCalendarRef.current = nextYearEvents
+          setYearEventsByCalendar(nextYearEvents)
+          setYearOverlayEvents(nextYearOverlays)
+        }
+      } catch {
+        // Non-fatal; active month refresh reports connectivity state
+      } finally {
+        setYearStatsLoading(false)
+      }
+    },
+    [
+      backendReady,
+      config.overlays,
+      config.persons,
+      config.profiles,
+      config.timeZone,
+      connection.accessToken,
+      connection.baseUrl,
+      connection.mode,
+      getBackend,
+    ],
+  )
+
+  useEffect(() => {
+    void refreshYearCalendars(statsYear)
+  }, [refreshYearCalendars, statsYear])
+
+  const refreshYearCalendarsRef = useRef(refreshYearCalendars)
+  refreshYearCalendarsRef.current = refreshYearCalendars
 
   const testConnectionAndDiscover = useCallback(
     async (overrideConn?: HAConnectionConfig): Promise<HAConnectionTestResult> => {
@@ -910,7 +1029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // Non-fatal; refreshCalendars reports overall connectivity state
           }
         }
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         if (options?.showToast) {
           addToast('success', 'Mit Home Assistant synchronisiert.')
         }
@@ -929,6 +1048,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getBackend,
       isHAConfigured,
       refreshCalendars,
+      refreshYearCalendars,
       testConnectionAndDiscover,
     ],
   )
@@ -971,7 +1091,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         void testConnectionAndDiscoverRef
           .current()
           .catch(() => undefined)
-          .then(() => refreshCalendarsRef.current())
+          .then(() =>
+            Promise.all([
+              refreshCalendarsRef.current(),
+              refreshYearCalendarsRef.current(),
+            ]),
+          )
       }, 350)
     }
 
@@ -979,7 +1104,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (stateTimer !== null) window.clearTimeout(stateTimer)
       stateTimer = window.setTimeout(() => {
         if (pendingStampCountRef.current === 0) {
-          void refreshCalendarsRef.current()
+          void Promise.all([
+            refreshCalendarsRef.current(),
+            refreshYearCalendarsRef.current(),
+          ])
         }
       }, 450)
     }
@@ -1180,9 +1308,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     demoBackendRef.current.resetDemoData()
     const def = createDefaultAppConfig()
     setConfig(def)
-    await refreshCalendars()
+    await Promise.all([refreshCalendars(), refreshYearCalendars()])
     addToast('info', 'Demo-Kalender und Standardprofile wurden zurückgesetzt.')
-  }, [addToast, refreshCalendars])
+  }, [addToast, refreshCalendars, refreshYearCalendars])
 
   const buildWriteInputFromProfile = useCallback(
     (
@@ -1209,6 +1337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         commuteAfterMin: profile.commuteAfterMin,
         isHomePresence: profile.isHomePresence,
         isAllDay: profile.isAllDay,
+        breakMin: profile.breakMin,
         notes,
         seriesId,
       })
@@ -1325,6 +1454,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEventsByCalendar(nextMap)
       saveCachedEvents(nextMap)
 
+      const yearCurrentList = yearEventsByCalendarRef.current[entityId] ?? currentList
+      const optimisticYear = applyOptimisticStamp({
+        currentList: yearCurrentList,
+        personId: person.id,
+        calendarEntityId: entityId,
+        dateStr,
+        stampProfileId: activeStampProfileId,
+        profile,
+        writeInput,
+        timeZone: config.timeZone,
+      })
+      const nextYearMap = {
+        ...yearEventsByCalendarRef.current,
+        [entityId]: optimisticYear.nextList,
+      }
+      yearEventsByCalendarRef.current = nextYearMap
+      setYearEventsByCalendar(nextYearMap)
+
       setLastStampedKey(`${person.id}::${dateStr}`)
       setTimeout(() => setLastStampedKey(null), 250)
 
@@ -1370,7 +1517,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             )
             setSyncError(msg)
             addToast('error', msg)
-            await refreshCalendarsRef.current()
+            await Promise.all([
+              refreshCalendarsRef.current(),
+              refreshYearCalendarsRef.current(),
+            ])
           } finally {
             pendingStampCountRef.current = Math.max(0, pendingStampCountRef.current - 1)
             if (pendingStampCountRef.current === 0) {
@@ -1380,7 +1530,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               stampRefreshTimerRef.current = window.setTimeout(() => {
                 stampRefreshTimerRef.current = null
                 if (pendingStampCountRef.current === 0) {
-                  void refreshCalendarsRef.current()
+                  void Promise.all([
+                    refreshCalendarsRef.current(),
+                    refreshYearCalendarsRef.current(),
+                  ])
                 }
               }, 320)
             }
@@ -1429,6 +1582,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             commuteAfterMin: input.commuteAfterMin,
             isHomePresence: input.isHomePresence,
             isAllDay: input.isAllDay,
+            breakMin: input.breakMin,
             notes: input.notes,
             seriesId,
           })
@@ -1488,7 +1642,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await backend.createEvent(entityId, writeInput)
         }
 
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         addToast('success', 'Eintrag in Home Assistant gespeichert.')
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Fehler beim Speichern'
@@ -1506,6 +1660,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getBackend,
       getSupportedFeatures,
       refreshCalendars,
+      refreshYearCalendars,
       removeDayFromExistingEvent,
     ],
   )
@@ -1535,7 +1690,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await removeDayFromExistingEvent(backend, entityId, event, targetDateStr)
         }
 
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         addToast('success', 'Eintrag gelöscht.')
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Fehler beim Löschen'
@@ -1545,7 +1700,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         throw err
       }
     },
-    [addToast, eventsByCalendar, getBackend, refreshCalendars, removeDayFromExistingEvent],
+    [
+      addToast,
+      eventsByCalendar,
+      getBackend,
+      refreshCalendars,
+      refreshYearCalendars,
+      removeDayFromExistingEvent,
+    ],
   )
 
   const swapPersonShiftsOnDay = useCallback(
@@ -1586,6 +1748,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             commuteAfterMin: ev.commuteAfterMin,
             isHomePresence: ev.isHomePresence,
             isAllDay: ev.isAllDay,
+            breakMin: ev.breakMin,
             notes: ev.notes,
           })
           return {
@@ -1613,7 +1776,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await backend.createEvent(personB.calendarEntityId, cloneForPerson(evA, personB.id))
         }
 
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         addToast('success', `Schicht zwischen ${personA.name} und ${personB.name} getauscht.`)
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Fehler beim Schicht-Tausch'
@@ -1629,6 +1792,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       eventsByCalendar,
       getBackend,
       refreshCalendars,
+      refreshYearCalendars,
       removeDayFromExistingEvent,
     ],
   )
@@ -1659,7 +1823,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           'Kurzfristige Änderung (Heute)',
         )
         await backend.createEvent(entityId, writeInput)
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         addToast('success', `${person.name}: Heute als "${profile.name}" eingetragen.`)
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Fehler bei Schnelländerung'
@@ -1677,6 +1841,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       eventsByCalendar,
       getBackend,
       refreshCalendars,
+      refreshYearCalendars,
       removeDayFromExistingEvent,
     ],
   )
@@ -1710,7 +1875,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           done++
           onProgress?.(done, total)
         }
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         const skippedNote =
           plan.skippedDays.length > 0
             ? ` (${plan.skippedDays.length} bestehende Tage geschützt)`
@@ -1724,11 +1889,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
-        await refreshCalendars()
+        await Promise.all([refreshCalendars(), refreshYearCalendars()])
         throw err
       }
     },
-    [addToast, getBackend, refreshCalendars],
+    [addToast, getBackend, refreshCalendars, refreshYearCalendars],
   )
 
   const canCreateCalendars = useMemo(() => {
@@ -1958,10 +2123,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     scopeMode,
     selectedPersonId,
     currentDate,
+    statsYear,
     paintMode,
     activeStampProfileId,
     eventsByCalendar,
     overlayEvents,
+    yearEventsByCalendar,
+    yearOverlayEvents,
+    yearStatsLoading,
     syncStatus,
     syncError,
     lastSyncedAt,
@@ -1977,6 +2146,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setScopeMode,
     setSelectedPersonId,
     setCurrentDate,
+    setStatsYear,
     navigatePeriod,
     goToday,
     setPaintMode,
@@ -1987,6 +2157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     addToast,
     refreshCalendars,
+    refreshYearCalendars,
     syncNow,
     testConnectionAndDiscover,
     connectToHomeAssistant,

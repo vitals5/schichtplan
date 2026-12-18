@@ -1,8 +1,45 @@
 import React, { useEffect, useState } from 'react'
-import { Calendar, CalendarPlus, Check, Eye, EyeOff, Pencil, Plus, Sparkles, Trash2, UserPlus, X } from 'lucide-react'
+import {
+  Calendar,
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { PERSON_COLOR_SWATCHES } from '../data/defaults'
-import type { HouseholdPerson, OverlayCalendarConfig } from '../types'
+import {
+  createDefaultPersonWorkConfig,
+  inferIsHolidayOverlay,
+  PERSON_COLOR_SWATCHES,
+} from '../data/defaults'
+import { normalizePersonWorkConfig } from '../services/storage'
+import type { HouseholdPerson, OverlayCalendarConfig, PersonWorkConfig } from '../types'
+import {
+  formatDaysDe,
+  formatHoursDe,
+  resolveAnnualVacationEntitlement,
+  resolveDailyTargetHours,
+  resolvePersonWorkConfig,
+} from '../utils/workStats'
+
+const ISO_WEEKDAYS: Array<{ iso: number; label: string }> = [
+  { iso: 1, label: 'Mo' },
+  { iso: 2, label: 'Di' },
+  { iso: 3, label: 'Mi' },
+  { iso: 4, label: 'Do' },
+  { iso: 5, label: 'Fr' },
+  { iso: 6, label: 'Sa' },
+  { iso: 7, label: 'So' },
+]
 
 function createBlankPerson(): HouseholdPerson {
   return {
@@ -14,12 +51,14 @@ function createBlankPerson(): HouseholdPerson {
     personEntityId: '',
     defaultCommuteBeforeMin: 20,
     defaultCommuteAfterMin: 20,
+    workConfig: createDefaultPersonWorkConfig(),
   }
 }
 
 export function HouseholdView() {
   const {
     config,
+    statsYear,
     discoveredCalendars,
     discoveredPersons,
     managedCalendars,
@@ -35,6 +74,7 @@ export function HouseholdView() {
 
   const [editingPerson, setEditingPerson] = useState<HouseholdPerson | null>(null)
   const [isNewPerson, setIsNewPerson] = useState(false)
+  const [showAdvancedWorkRules, setShowAdvancedWorkRules] = useState(false)
 
   const [showCreateCalendar, setShowCreateCalendar] = useState(false)
   const [newCalName, setNewCalName] = useState('')
@@ -53,6 +93,7 @@ export function HouseholdView() {
   useEffect(() => {
     setShowInlineCalInput(false)
     setInlineCalName('')
+    setShowAdvancedWorkRules(false)
   }, [editingPerson?.id])
 
   const handleCreateStandaloneCalendar = async (e: React.FormEvent) => {
@@ -69,6 +110,20 @@ export function HouseholdView() {
     } finally {
       setCreatingCal(false)
     }
+  }
+
+  const updateEditingWorkConfig = (patch: Partial<PersonWorkConfig>) => {
+    setEditingPerson((prev) => {
+      if (!prev) return prev
+      const current = resolvePersonWorkConfig(prev)
+      return {
+        ...prev,
+        workConfig: {
+          ...current,
+          ...patch,
+        },
+      }
+    })
   }
 
   const handleSavePerson = () => {
@@ -95,6 +150,7 @@ export function HouseholdView() {
       initials,
       calendarEntityId: cal,
       personEntityId: editingPerson.personEntityId?.trim() || undefined,
+      workConfig: normalizePersonWorkConfig(editingPerson.workConfig),
     })
     addToast('success', `Bewohner "${name}" gespeichert.`)
     setEditingPerson(null)
@@ -112,6 +168,7 @@ export function HouseholdView() {
       name,
       color: newOverlayColor,
       enabled: true,
+      isHolidayCalendar: inferIsHolidayOverlay({ entityId, name }),
     }
     upsertOverlay(item)
     setNewOverlayEntity('calendar.')
@@ -496,6 +553,476 @@ export function HouseholdView() {
                 </div>
               </div>
 
+              {/* Work Target & Vacation Configuration */}
+              {(() => {
+                const wc = resolvePersonWorkConfig(editingPerson)
+                const dailyHours = resolveDailyTargetHours(wc)
+                const ent = resolveAnnualVacationEntitlement(wc, statsYear)
+                const yrKey = String(statsYear)
+                const carryOver = wc.vacationCarryOverByYear?.[yrKey] ?? 0
+                const adj = wc.yearAdjustments?.[yrKey] ?? {}
+
+                return (
+                  <div className="space-y-3 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
+                        <Clock className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                        <span>Arbeitszeit &amp; Urlaub (Soll)</span>
+                      </div>
+                      <span className="rounded-md bg-[#2563EB]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#2563EB] tabular-nums dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
+                        Tagessoll: {formatHoursDe(dailyHours)}
+                      </span>
+                    </div>
+
+                    {/* Soll-Modus & Targets */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                          Soll-Berechnung
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#FFFFFF] p-1 border border-[#E5E4DF] dark:border-[#2C3038] dark:bg-[#191B1F]">
+                          {[
+                            { mode: 'weekly' as const, label: 'Wochensoll' },
+                            { mode: 'monthly_fixed' as const, label: 'Monatssoll' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.mode}
+                              type="button"
+                              onClick={() => updateEditingWorkConfig({ targetMode: opt.mode })}
+                              className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                                wc.targetMode === opt.mode
+                                  ? 'bg-[#2563EB] text-white'
+                                  : 'text-[#52525B] dark:text-[#A1A1AA]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {wc.targetMode === 'weekly' ? (
+                        <>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Soll-Stunden / Woche
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={84}
+                              value={wc.targetHoursPerWeek}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  targetHoursPerWeek: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Soll-Tage / Woche
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0.5}
+                              max={7}
+                              value={wc.targetDaysPerWeek}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  targetDaysPerWeek: Math.min(
+                                    7,
+                                    Math.max(0.5, Number(e.target.value) || 1),
+                                  ),
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Soll-Stunden / Monat
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={350}
+                              value={wc.targetHoursPerMonth ?? 160}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  targetHoursPerMonth: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Soll-Tage / Monat
+                            </label>
+                            <input
+                              type="number"
+                              step="1"
+                              min={1}
+                              max={31}
+                              value={wc.targetDaysPerMonth ?? 20}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  targetDaysPerMonth: Math.min(
+                                    31,
+                                    Math.max(1, Number(e.target.value) || 1),
+                                  ),
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Regel-Arbeitstage + Feiertags-Flag */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                          Regel-Arbeitstage (für Soll &amp; Urlaubsverbrauch)
+                        </label>
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            { label: 'Mo–Fr', days: [1, 2, 3, 4, 5], count: 5 },
+                            { label: 'Mo–Sa', days: [1, 2, 3, 4, 5, 6], count: 6 },
+                            { label: 'Schicht Mo–So', days: [1, 2, 3, 4, 5, 6, 7], count: 5 },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                updateEditingWorkConfig({
+                                  workdaysOfWeek: preset.days,
+                                  ...(preset.label !== 'Schicht Mo–So'
+                                    ? { targetDaysPerWeek: preset.count }
+                                    : {}),
+                                })
+                              }
+                              className="rounded-md border border-[#E5E4DF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-medium text-[#52525B] hover:border-[#2563EB]/40 dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ISO_WEEKDAYS.map((wd) => {
+                          const active = wc.workdaysOfWeek.includes(wd.iso)
+                          return (
+                            <button
+                              key={wd.iso}
+                              type="button"
+                              onClick={() => {
+                                const next = active
+                                  ? wc.workdaysOfWeek.filter((d) => d !== wd.iso)
+                                  : [...wc.workdaysOfWeek, wd.iso].sort((a, b) => a - b)
+                                if (next.length > 0) {
+                                  updateEditingWorkConfig({ workdaysOfWeek: next })
+                                }
+                              }}
+                              className={`h-8 w-10 rounded-lg border text-xs font-semibold transition ${
+                                active
+                                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                                  : 'border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
+                              }`}
+                            >
+                              {wd.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <label className="inline-flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        <input
+                          type="checkbox"
+                          checked={wc.excludeOverlayHolidaysFromTarget}
+                          onChange={(e) =>
+                            updateEditingWorkConfig({
+                              excludeOverlayHolidaysFromTarget: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 rounded accent-[#2563EB]"
+                        />
+                        <span>Feiertage aus Overlay-Kalendern vom Soll &amp; Urlaub abziehen</span>
+                      </label>
+                    </div>
+
+                    {/* Urlaubs-Konfiguration */}
+                    <div className="space-y-2 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
+                          Urlaubskonto ({statsYear})
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          Anspruch: {formatDaysDe(ent.totalDays)} ({formatHoursDe(ent.totalHours)})
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            Urlaubs-Einheit
+                          </label>
+                          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-1 dark:border-[#2C3038] dark:bg-[#191B1F]">
+                            {[
+                              { unit: 'days' as const, label: 'Tage' },
+                              { unit: 'hours' as const, label: 'Stunden' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.unit}
+                                type="button"
+                                onClick={() => updateEditingWorkConfig({ vacationUnit: opt.unit })}
+                                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                                  wc.vacationUnit === opt.unit
+                                    ? 'bg-[#2563EB] text-white'
+                                    : 'text-[#52525B] dark:text-[#A1A1AA]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            Jahresurlaub (Basis-Tage)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0}
+                            max={60}
+                            value={wc.annualVacationBaseDays}
+                            onChange={(e) =>
+                              updateEditingWorkConfig({
+                                annualVacationBaseDays: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            Resturlaub Vorjahr (Tage)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0}
+                            max={60}
+                            value={carryOver}
+                            onChange={(e) =>
+                              updateEditingWorkConfig({
+                                vacationCarryOverByYear: {
+                                  ...(wc.vacationCarryOverByYear ?? {}),
+                                  [yrKey]: Math.max(0, Number(e.target.value) || 0),
+                                },
+                              })
+                            }
+                            className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                          <input
+                            type="checkbox"
+                            checked={wc.autoScaleVacationByWorkdays}
+                            onChange={(e) =>
+                              updateEditingWorkConfig({
+                                autoScaleVacationByWorkdays: e.target.checked,
+                              })
+                            }
+                            className="h-4 w-4 rounded accent-[#2563EB]"
+                          />
+                          <span>
+                            Automatisch an Soll-Tage/Woche skalieren (Basis × {wc.targetDaysPerWeek}/5)
+                          </span>
+                        </label>
+
+                        {wc.vacationUnit === 'hours' && (
+                          <div className="flex items-center gap-2">
+                            <label className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                              Manuelle Stunden-Vorgabe (optional):
+                            </label>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={600}
+                              value={wc.annualVacationHoursOverride ?? ''}
+                              placeholder={String(ent.baseHours)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim()
+                                updateEditingWorkConfig({
+                                  annualVacationHoursOverride:
+                                    raw === '' ? undefined : Math.max(0, Number(raw) || 0),
+                                })
+                              }}
+                              className="w-24 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2 py-1 font-mono text-xs tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Advanced rules & mid-year starting balances */}
+                    <div className="border-t border-[#E5E4DF] pt-2 dark:border-[#2C3038]">
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedWorkRules((v) => !v)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+                      >
+                        {showAdvancedWorkRules ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                        <span>Erweiterte Regeln &amp; Startsalden ({statsYear})</span>
+                      </button>
+
+                      {showAdvancedWorkRules && (
+                        <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Urlaub/Krank im Soll-Saldo
+                            </label>
+                            <select
+                              value={wc.absenceCreditMode}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  absenceCreditMode:
+                                    e.target.value === 'none' ? 'none' : 'daily_target',
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            >
+                              <option value="daily_target">
+                                Tagessoll anrechnen (keine Minusstunden)
+                              </option>
+                              <option value="none">Nicht anrechnen</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                              Nachtschicht an Wochen-/Monatsgrenzen
+                            </label>
+                            <select
+                              value={wc.nightShiftBoundaryMode}
+                              onChange={(e) =>
+                                updateEditingWorkConfig({
+                                  nightShiftBoundaryMode:
+                                    e.target.value === 'split_midnight'
+                                      ? 'split_midnight'
+                                      : 'start_day',
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
+                            >
+                              <option value="start_day">Komplett auf Starttag zählen</option>
+                              <option value="split_midnight">
+                                Um Mitternacht auf Start- &amp; Folgetag teilen
+                              </option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                                Überstunden-Vortrag (h)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.5"
+                                value={adj.overtimeCarryOverHours ?? 0}
+                                onChange={(e) =>
+                                  updateEditingWorkConfig({
+                                    yearAdjustments: {
+                                      ...(wc.yearAdjustments ?? {}),
+                                      [yrKey]: {
+                                        ...adj,
+                                        overtimeCarryOverHours: Number(e.target.value) || 0,
+                                      },
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                                Genommener Urlaub (Startsaldo T)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min={0}
+                                value={adj.vacationUsedOffset ?? 0}
+                                onChange={(e) =>
+                                  updateEditingWorkConfig({
+                                    yearAdjustments: {
+                                      ...(wc.yearAdjustments ?? {}),
+                                      [yrKey]: {
+                                        ...adj,
+                                        vacationUsedOffset: Math.max(
+                                          0,
+                                          Number(e.target.value) || 0,
+                                        ),
+                                      },
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                                Bisherige Krankentage (Startsaldo)
+                              </label>
+                              <input
+                                type="number"
+                                step="1"
+                                min={0}
+                                value={adj.sickDaysOffset ?? 0}
+                                onChange={(e) =>
+                                  updateEditingWorkConfig({
+                                    yearAdjustments: {
+                                      ...(wc.yearAdjustments ?? {}),
+                                      [yrKey]: {
+                                        ...adj,
+                                        sickDaysOffset: Math.max(0, Number(e.target.value) || 0),
+                                      },
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })()}
+
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -517,57 +1044,79 @@ export function HouseholdView() {
         )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {config.persons.map((person) => (
-            <div
-              key={person.id}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-                  style={{ backgroundColor: person.color }}
-                >
-                  {person.initials}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold">{person.name}</div>
-                  <div className="truncate font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                    {person.calendarEntityId}
-                  </div>
-                  {person.personEntityId && (
-                    <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
-                      Präsenz: {person.personEntityId}
+          {config.persons.map((person) => {
+            const wc = resolvePersonWorkConfig(person)
+            const ent = resolveAnnualVacationEntitlement(wc, statsYear)
+            const sollText =
+              wc.targetMode === 'monthly_fixed'
+                ? `${formatHoursDe(wc.targetHoursPerMonth ?? 160)}/Monat`
+                : `${formatHoursDe(wc.targetHoursPerWeek)}/Wo · ${wc.targetDaysPerWeek} T`
+            const vacText =
+              wc.vacationUnit === 'hours'
+                ? `${formatHoursDe(ent.totalHours)} Urlaub`
+                : `${formatDaysDe(ent.totalDays, true)} Urlaub`
+
+            return (
+              <div
+                key={person.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+                    style={{ backgroundColor: person.color }}
+                  >
+                    {person.initials}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold">{person.name}</div>
+                    <div className="truncate font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                      {person.calendarEntityId}
                     </div>
-                  )}
+                    {person.personEntityId && (
+                      <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
+                        Präsenz: {person.personEntityId}
+                      </div>
+                    )}
+                    <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
+                      <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
+                      <span>
+                        {sollText} · {vacText}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNewPerson(false)
+                      setEditingPerson({
+                        ...person,
+                        workConfig: resolvePersonWorkConfig(person),
+                      })
+                    }}
+                    aria-label={`Bewohner ${person.name} bearbeiten`}
+                    className="rounded-lg border border-[#E5E4DF] p-2 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deletePerson(person.id)
+                      addToast('info', `Bewohner "${person.name}" entfernt.`)
+                    }}
+                    aria-label={`Bewohner ${person.name} löschen`}
+                    className="rounded-lg border border-[#E5E4DF] p-2 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNewPerson(false)
-                    setEditingPerson({ ...person })
-                  }}
-                  aria-label={`Bewohner ${person.name} bearbeiten`}
-                  className="rounded-lg border border-[#E5E4DF] p-2 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    deletePerson(person.id)
-                    addToast('info', `Bewohner "${person.name}" entfernt.`)
-                  }}
-                  aria-label={`Bewohner ${person.name} löschen`}
-                  className="rounded-lg border border-[#E5E4DF] p-2 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </section>
 
@@ -706,7 +1255,24 @@ export function HouseholdView() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      upsertOverlay({
+                        ...ov,
+                        isHolidayCalendar: !inferIsHolidayOverlay(ov),
+                      })
+                    }
+                    title="Bestimmt, ob Tage dieses Kalenders vom Arbeitszeit-Soll und Urlaubsverbrauch abgezogen werden"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                      inferIsHolidayOverlay(ov)
+                        ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300'
+                        : 'border-[#E5E4DF] bg-white text-[#71717A] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
+                    }`}
+                  >
+                    <span>Feiertag: {inferIsHolidayOverlay(ov) ? 'Ja' : 'Nein'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => upsertOverlay({ ...ov, enabled: !ov.enabled })}

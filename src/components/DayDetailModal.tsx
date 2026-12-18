@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
+  Clock,
   Code2,
   Home,
   Moon,
@@ -26,6 +27,7 @@ import {
   formatGermanDateShort,
   isNightShiftTimes,
 } from '../utils/timezone'
+import { formatHoursDe, round2 } from '../utils/workStats'
 
 interface DayDetailModalProps {
   dateStr: string
@@ -43,6 +45,7 @@ interface EditorState {
   endTime: string
   commuteBeforeMin: number
   commuteAfterMin: number
+  breakMin: number
   isHomePresence: boolean
   notes: string
   scope: 'single' | 'series'
@@ -106,6 +109,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
         defaultProfile?.commuteBeforeMin ?? person.defaultCommuteBeforeMin ?? 25,
       commuteAfterMin:
         defaultProfile?.commuteAfterMin ?? person.defaultCommuteAfterMin ?? 25,
+      breakMin: defaultProfile?.isAllDay ? 0 : (defaultProfile?.breakMin ?? 0),
       isHomePresence: defaultProfile?.isHomePresence ?? false,
       notes: '',
       scope: 'single',
@@ -113,6 +117,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
   }
 
   const openEditEditor = (ev: CalendarShiftEvent) => {
+    const profile = profileMap.get(ev.profileId)
     setEditor({
       personId: ev.personId,
       existingEvent: ev,
@@ -124,6 +129,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
       endTime: ev.endTime ?? '14:00',
       commuteBeforeMin: ev.commuteBeforeMin,
       commuteAfterMin: ev.commuteAfterMin,
+      breakMin: ev.isAllDay ? 0 : (ev.breakMin ?? profile?.breakMin ?? 0),
       isHomePresence: ev.isHomePresence,
       notes: ev.notes,
       scope: 'single',
@@ -142,6 +148,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
       endTime: profile.endTime ?? '14:00',
       commuteBeforeMin: profile.isAllDay || profile.isHomePresence ? 0 : profile.commuteBeforeMin,
       commuteAfterMin: profile.isAllDay || profile.isHomePresence ? 0 : profile.commuteAfterMin,
+      breakMin: profile.isAllDay ? 0 : (profile.breakMin ?? 0),
       isHomePresence: profile.isHomePresence,
     })
   }
@@ -177,6 +184,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
       commuteAfterMin: editor.commuteAfterMin,
       isHomePresence: editor.isHomePresence,
       isAllDay: editor.isAllDay,
+      breakMin: editor.breakMin,
       notes: editor.notes,
       seriesId:
         editor.scope === 'series' ? editor.existingEvent?.seriesId : undefined,
@@ -188,6 +196,17 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
       description: serializeShiftPayload(payload),
     }
   }, [config.timeZone, dateStr, editor])
+
+  const editorNetHours = useMemo(() => {
+    if (!editor || editor.isAllDay) return 0
+    const sm = /^(\d{2}):(\d{2})$/.exec(editor.startTime)
+    const em = /^(\d{2}):(\d{2})$/.exec(editor.endTime)
+    if (!sm || !em) return 0
+    let diff =
+      Number(em[1]) * 60 + Number(em[2]) - (Number(sm[1]) * 60 + Number(sm[2]))
+    if (diff <= 0) diff += 1440
+    return round2(Math.max(0, (diff - Math.max(0, editor.breakMin)) / 60))
+  }, [editor])
 
   const handleSaveEditor = async () => {
     if (!editor) return
@@ -204,6 +223,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
         endTime: editor.endTime,
         commuteBeforeMin: editor.commuteBeforeMin,
         commuteAfterMin: editor.commuteAfterMin,
+        breakMin: editor.isAllDay ? 0 : editor.breakMin,
         isHomePresence: editor.isHomePresence,
         notes: editor.notes,
         existingEvent: editor.existingEvent,
@@ -438,77 +458,102 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                 </label>
               </div>
 
-              {/* Times & Commute */}
+              {/* Times, Break & Commute */}
               {!editor.isAllDay && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Startzeit
-                    </label>
-                    <input
-                      type="time"
-                      value={editor.startTime}
-                      onChange={(e) => setEditor({ ...editor, startTime: e.target.value })}
-                      className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
-                    />
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Startzeit
+                      </label>
+                      <input
+                        type="time"
+                        value={editor.startTime}
+                        onChange={(e) => setEditor({ ...editor, startTime: e.target.value })}
+                        className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Endzeit
+                      </label>
+                      <input
+                        type="time"
+                        value={editor.endTime}
+                        onChange={(e) => setEditor({ ...editor, endTime: e.target.value })}
+                        className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Pause (Min.)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={180}
+                        value={editor.breakMin}
+                        onChange={(e) =>
+                          setEditor({
+                            ...editor,
+                            breakMin: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Anfahrt (Min.)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={240}
+                        value={editor.commuteBeforeMin}
+                        onChange={(e) =>
+                          setEditor({
+                            ...editor,
+                            commuteBeforeMin: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        Rückfahrt (Min.)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={240}
+                        value={editor.commuteAfterMin}
+                        onChange={(e) =>
+                          setEditor({
+                            ...editor,
+                            commuteAfterMin: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Endzeit
-                    </label>
-                    <input
-                      type="time"
-                      value={editor.endTime}
-                      onChange={(e) => setEditor({ ...editor, endTime: e.target.value })}
-                      className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
-                    />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB]/10 px-2.5 py-1 text-xs font-semibold text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>Netto-Arbeitszeit: {formatHoursDe(editorNetHours)}</span>
+                    </span>
+                    {isNightShiftTimes(editor.startTime, editor.endTime) && (
+                      <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-2.5 py-1 text-xs font-medium text-[#0F766E] dark:text-teal-300">
+                        <Moon className="h-3.5 w-3.5" />
+                        <span>
+                          Nachtschicht erkannt: Event endet am Folgetag ({addDays(dateStr, 1)}) um{' '}
+                          {editor.endTime} Uhr
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Anfahrt (Min.)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={240}
-                      value={editor.commuteBeforeMin}
-                      onChange={(e) =>
-                        setEditor({
-                          ...editor,
-                          commuteBeforeMin: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Rückfahrt (Min.)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={240}
-                      value={editor.commuteAfterMin}
-                      onChange={(e) =>
-                        setEditor({
-                          ...editor,
-                          commuteAfterMin: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {!editor.isAllDay && isNightShiftTimes(editor.startTime, editor.endTime) && (
-                <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-2.5 py-1 text-xs font-medium text-[#0F766E] dark:text-teal-300">
-                  <Moon className="h-3.5 w-3.5" />
-                  <span>
-                    Nachtschicht erkannt: Event endet am Folgetag ({addDays(dateStr, 1)}) um{' '}
-                    {editor.endTime} Uhr
-                  </span>
                 </div>
               )}
 

@@ -4,11 +4,88 @@ import type {
   HeatingAutomationConfig,
   HouseholdPerson,
   OverlayCalendarConfig,
+  PersonWorkConfig,
   RotationPattern,
   ShiftProfile,
+  ShiftProfileCategory,
 } from '../types'
 
 export const DEFAULT_TIME_ZONE = 'Europe/Berlin'
+
+export const DEFAULT_PERSON_WORK_CONFIG: PersonWorkConfig = {
+  targetMode: 'weekly',
+  targetHoursPerWeek: 40,
+  targetDaysPerWeek: 5,
+  targetHoursPerMonth: 173.33,
+  targetDaysPerMonth: 21,
+  workdaysOfWeek: [1, 2, 3, 4, 5],
+  excludeOverlayHolidaysFromTarget: true,
+  vacationUnit: 'days',
+  annualVacationBaseDays: 30,
+  autoScaleVacationByWorkdays: true,
+  vacationCarryOverByYear: {},
+  absenceCreditMode: 'daily_target',
+  nightShiftBoundaryMode: 'start_day',
+  yearAdjustments: {},
+}
+
+export function createDefaultPersonWorkConfig(
+  overrides?: Partial<PersonWorkConfig>,
+): PersonWorkConfig {
+  return {
+    ...DEFAULT_PERSON_WORK_CONFIG,
+    ...(overrides ?? {}),
+    workdaysOfWeek: [
+      ...(overrides?.workdaysOfWeek ?? DEFAULT_PERSON_WORK_CONFIG.workdaysOfWeek),
+    ],
+    vacationCarryOverByYear: { ...(overrides?.vacationCarryOverByYear ?? {}) },
+    yearAdjustments: { ...(overrides?.yearAdjustments ?? {}) },
+  }
+}
+
+export function inferProfileCategory(
+  profile: Partial<ShiftProfile> & { id?: string; shortCode?: string; name?: string },
+): ShiftProfileCategory {
+  if (profile.category) return profile.category
+  const id = String(profile.id ?? '').toLowerCase()
+  const code = String(profile.shortCode ?? '').toUpperCase()
+  const name = String(profile.name ?? '').toLowerCase()
+  if (id.includes('sick') || code === 'K' || name.includes('krank')) return 'sick'
+  if (id.includes('sonderurlaub') || name.includes('sonderurlaub')) return 'special_leave'
+  if (
+    id.includes('vacation') ||
+    code === 'U' ||
+    code === 'UH' ||
+    name.includes('urlaub')
+  ) {
+    return 'vacation'
+  }
+  if (
+    id === 'comp_time' ||
+    code === 'ZA' ||
+    name.includes('überstunden') ||
+    name.includes('gleit') ||
+    name.includes('zeitausgleich')
+  ) {
+    return 'comp_time'
+  }
+  if (id === 'off' || code === 'FR' || name === 'frei' || name.startsWith('frei ')) {
+    return 'off'
+  }
+  return 'work'
+}
+
+export function inferIsHolidayOverlay(
+  overlay: Pick<OverlayCalendarConfig, 'entityId' | 'name' | 'isHolidayCalendar'>,
+): boolean {
+  if (typeof overlay.isHolidayCalendar === 'boolean') {
+    return overlay.isHolidayCalendar
+  }
+  const text = `${overlay.entityId} ${overlay.name}`.toLowerCase()
+  if (/ferien|schulferien|school/.test(text)) return false
+  if (/feiertag|holiday|public_holiday/.test(text)) return true
+  return false
+}
 
 export const DEFAULT_HEATING_CONFIG: HeatingAutomationConfig = {
   minSetbackDurationMin: 90,
@@ -57,6 +134,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 25,
     commuteAfterMin: 25,
     isHomePresence: false,
+    category: 'work',
+    breakMin: 0,
   },
   {
     id: 'late',
@@ -70,6 +149,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 25,
     commuteAfterMin: 25,
     isHomePresence: false,
+    category: 'work',
+    breakMin: 0,
   },
   {
     id: 'night',
@@ -83,6 +164,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 25,
     commuteAfterMin: 25,
     isHomePresence: false,
+    category: 'work',
+    breakMin: 0,
   },
   {
     id: 'homeoffice',
@@ -96,6 +179,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 0,
     commuteAfterMin: 0,
     isHomePresence: true,
+    category: 'work',
+    breakMin: 30,
   },
   {
     id: 'vacation_away',
@@ -107,6 +192,9 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 0,
     commuteAfterMin: 0,
     isHomePresence: false,
+    category: 'vacation',
+    breakMin: 0,
+    vacationWeight: 1,
   },
   {
     id: 'vacation_home',
@@ -118,6 +206,9 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 0,
     commuteAfterMin: 0,
     isHomePresence: true,
+    category: 'vacation',
+    breakMin: 0,
+    vacationWeight: 1,
   },
   {
     id: 'off',
@@ -129,6 +220,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 0,
     commuteAfterMin: 0,
     isHomePresence: true,
+    category: 'off',
+    breakMin: 0,
   },
   {
     id: 'sick',
@@ -140,6 +233,8 @@ export const DEFAULT_PROFILES: ShiftProfile[] = [
     commuteBeforeMin: 0,
     commuteAfterMin: 0,
     isHomePresence: true,
+    category: 'sick',
+    breakMin: 0,
   },
 ]
 
@@ -153,6 +248,13 @@ export const DEFAULT_PERSONS: HouseholdPerson[] = [
     personEntityId: 'person.viktor',
     defaultCommuteBeforeMin: 25,
     defaultCommuteAfterMin: 25,
+    workConfig: createDefaultPersonWorkConfig({
+      targetHoursPerWeek: 40,
+      targetDaysPerWeek: 5,
+      workdaysOfWeek: [1, 2, 3, 4, 5],
+      annualVacationBaseDays: 30,
+      autoScaleVacationByWorkdays: true,
+    }),
   },
   {
     id: 'anna',
@@ -163,6 +265,15 @@ export const DEFAULT_PERSONS: HouseholdPerson[] = [
     personEntityId: 'person.anna',
     defaultCommuteBeforeMin: 20,
     defaultCommuteAfterMin: 20,
+    workConfig: createDefaultPersonWorkConfig({
+      targetHoursPerWeek: 32,
+      targetDaysPerWeek: 4,
+      targetHoursPerMonth: 138.67,
+      targetDaysPerMonth: 17,
+      workdaysOfWeek: [1, 2, 3, 4],
+      annualVacationBaseDays: 30,
+      autoScaleVacationByWorkdays: true,
+    }),
   },
 ]
 
@@ -172,6 +283,7 @@ export const DEFAULT_OVERLAYS: OverlayCalendarConfig[] = [
     name: 'Feiertage (Bayern)',
     color: '#D97706',
     enabled: true,
+    isHolidayCalendar: true,
   },
 ]
 
@@ -213,7 +325,10 @@ export function createDefaultAppConfig(): AppConfig {
     version: 1,
     timeZone: DEFAULT_TIME_ZONE,
     profiles: DEFAULT_PROFILES.map((p) => ({ ...p })),
-    persons: DEFAULT_PERSONS.map((p) => ({ ...p })),
+    persons: DEFAULT_PERSONS.map((p) => ({
+      ...p,
+      workConfig: p.workConfig ? createDefaultPersonWorkConfig(p.workConfig) : undefined,
+    })),
     overlays: DEFAULT_OVERLAYS.map((o) => ({ ...o })),
     rotationPatterns: DEFAULT_ROTATION_PATTERNS.map((r) => ({
       ...r,

@@ -1,3 +1,41 @@
+export type ShiftProfileCategory =
+  | 'work'
+  | 'vacation'
+  | 'sick'
+  | 'off'
+  | 'comp_time'
+  | 'special_leave'
+
+export type WorkTargetMode = 'weekly' | 'monthly_fixed'
+export type VacationUnit = 'days' | 'hours'
+export type AbsenceCreditMode = 'daily_target' | 'none'
+export type NightShiftBoundaryMode = 'start_day' | 'split_midnight'
+
+export interface PersonYearAdjustment {
+  overtimeCarryOverHours?: number
+  vacationUsedOffset?: number
+  sickDaysOffset?: number
+}
+
+export interface PersonWorkConfig {
+  targetMode: WorkTargetMode
+  targetHoursPerWeek: number
+  targetDaysPerWeek: number
+  targetHoursPerMonth?: number
+  targetDaysPerMonth?: number
+  workdaysOfWeek: number[] // ISO 1=Mo .. 7=So
+  excludeOverlayHolidaysFromTarget: boolean
+  vacationUnit: VacationUnit
+  annualVacationBaseDays: number
+  autoScaleVacationByWorkdays: boolean
+  annualVacationHoursOverride?: number
+  vacationCarryOverByYear?: Record<string, number>
+  carryOverExpiryDate?: string // e.g. "03-31"
+  absenceCreditMode: AbsenceCreditMode
+  nightShiftBoundaryMode: NightShiftBoundaryMode
+  yearAdjustments?: Record<string, PersonYearAdjustment>
+}
+
 export interface ShiftProfile {
   id: string
   name: string
@@ -10,6 +48,10 @@ export interface ShiftProfile {
   commuteBeforeMin: number
   commuteAfterMin: number
   isHomePresence: boolean
+  category?: ShiftProfileCategory
+  breakMin?: number
+  vacationWeight?: number // 1 = full day, 0.5 = half day
+  countedHoursOverride?: number
 }
 
 export interface HouseholdPerson {
@@ -21,6 +63,7 @@ export interface HouseholdPerson {
   personEntityId?: string
   defaultCommuteBeforeMin?: number
   defaultCommuteAfterMin?: number
+  workConfig?: PersonWorkConfig
 }
 
 export interface OverlayCalendarConfig {
@@ -28,6 +71,7 @@ export interface OverlayCalendarConfig {
   name: string
   color: string
   enabled: boolean
+  isHolidayCalendar?: boolean
 }
 
 export interface RotationPattern {
@@ -53,6 +97,7 @@ export interface ShiftEventDescriptionPayload {
   plannedAwayEndOffsetMin: number
   notes: string
   seriesId?: string
+  breakMin?: number
 }
 
 export interface CalendarShiftEvent {
@@ -83,6 +128,7 @@ export interface CalendarShiftEvent {
   isHomePresence: boolean
   notes: string
   seriesId?: string
+  breakMin?: number
   hasStructuredPayload: boolean
   rawDescription: string
 }

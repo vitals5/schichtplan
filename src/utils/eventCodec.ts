@@ -30,6 +30,7 @@ export interface BuildPayloadInput {
   isAllDay: boolean
   notes?: string
   seriesId?: string
+  breakMin?: number
 }
 
 export function buildShiftDescriptionPayload(
@@ -54,6 +55,13 @@ export function buildShiftDescriptionPayload(
 
   if (input.seriesId) {
     payload.seriesId = input.seriesId
+  }
+
+  if (!input.isAllDay && typeof input.breakMin === 'number' && Number.isFinite(input.breakMin)) {
+    const cleanBreak = Math.max(0, Math.round(input.breakMin))
+    if (cleanBreak > 0) {
+      payload.breakMin = cleanBreak
+    }
   }
 
   return payload
@@ -100,6 +108,11 @@ export function parseShiftPayload(
         notes: typeof parsed.notes === 'string' ? parsed.notes : '',
         ...(typeof parsed.seriesId === 'string' && parsed.seriesId
           ? { seriesId: parsed.seriesId }
+          : {}),
+        ...(typeof parsed.breakMin === 'number' &&
+        Number.isFinite(parsed.breakMin) &&
+        parsed.breakMin >= 0
+          ? { breakMin: Math.round(parsed.breakMin) }
           : {}),
       }
     }
@@ -196,6 +209,7 @@ export function rawHAEventToShiftEvent(
     isHomePresence: payload?.isHomePresence ?? false,
     notes: payload?.notes ?? (!payload ? rawDescription : ''),
     seriesId: payload?.seriesId,
+    breakMin: payload?.breakMin ?? matchedProfile?.breakMin,
     hasStructuredPayload: Boolean(payload),
     rawDescription,
   }

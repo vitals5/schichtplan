@@ -24,6 +24,7 @@ import { RangeModal } from './RangeModal'
 import { RotationModal } from './RotationModal'
 import { StampDock } from './StampDock'
 import { WeekView } from './WeekView'
+import { WorkSummaryBar } from './WorkSummaryBar'
 
 export function PlannerView() {
   const {
@@ -245,6 +246,9 @@ export function PlannerView() {
 
       {/* Household Empty-House Forecast Preview Bar */}
       <PresenceForecastBar />
+
+      {/* Work Hours, Target & Vacation/Sick Summary Bar */}
+      <WorkSummaryBar />
 
       {/* Paint Mode Dock */}
       <StampDock />

@@ -1,10 +1,44 @@
 import { useState } from 'react'
-import { Car, Check, Home, Moon, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Car, Check, Clock, Home, Moon, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { PROFILE_COLOR_SWATCHES } from '../data/defaults'
-import type { ShiftProfile } from '../types'
+import { inferProfileCategory, PROFILE_COLOR_SWATCHES } from '../data/defaults'
+import type { ShiftProfile, ShiftProfileCategory } from '../types'
 import { hexToRgba } from '../utils/colors'
 import { isNightShiftTimes } from '../utils/timezone'
+import { formatHoursDe, round2 } from '../utils/workStats'
+
+const CATEGORY_OPTIONS: Array<{ value: ShiftProfileCategory; label: string }> = [
+  { value: 'work', label: 'Arbeit' },
+  { value: 'vacation', label: 'Urlaub' },
+  { value: 'sick', label: 'Krank' },
+  { value: 'off', label: 'Frei / Ruhetag' },
+  { value: 'comp_time', label: 'Überstundenabbau (ZA)' },
+  { value: 'special_leave', label: 'Sonderurlaub' },
+]
+
+const CATEGORY_LABELS: Record<ShiftProfileCategory, string> = {
+  work: 'Arbeit',
+  vacation: 'Urlaub',
+  sick: 'Krank',
+  off: 'Frei / Ruhetag',
+  comp_time: 'Überstundenabbau',
+  special_leave: 'Sonderurlaub',
+}
+
+function calcProfileNetHours(
+  startTime?: string,
+  endTime?: string,
+  breakMin = 0,
+): number {
+  if (!startTime || !endTime) return 0
+  const sm = /^(\d{2}):(\d{2})$/.exec(startTime)
+  const em = /^(\d{2}):(\d{2})$/.exec(endTime)
+  if (!sm || !em) return 0
+  let diff =
+    Number(em[1]) * 60 + Number(em[2]) - (Number(sm[1]) * 60 + Number(sm[2]))
+  if (diff <= 0) diff += 1440
+  return round2(Math.max(0, (diff - Math.max(0, breakMin)) / 60))
+}
 
 function createBlankProfile(): ShiftProfile {
   return {
@@ -19,6 +53,9 @@ function createBlankProfile(): ShiftProfile {
     commuteBeforeMin: 20,
     commuteAfterMin: 20,
     isHomePresence: false,
+    category: 'work',
+    breakMin: 30,
+    vacationWeight: 1,
   }
 }
 
@@ -34,7 +71,12 @@ export function ProfilesView() {
 
   const openEdit = (profile: ShiftProfile) => {
     setIsNew(false)
-    setEditing({ ...profile })
+    setEditing({
+      ...profile,
+      category: inferProfileCategory(profile),
+      breakMin: profile.breakMin ?? 0,
+      vacationWeight: profile.vacationWeight ?? 1,
+    })
   }
 
   const handleSave = () => {
@@ -48,12 +90,17 @@ export function ProfilesView() {
     const night = editing.isAllDay
       ? false
       : isNightShiftTimes(editing.startTime, editing.endTime)
+    const category = inferProfileCategory(editing)
 
     upsertProfile({
       ...editing,
       name,
       shortCode,
+      category,
       isNightShift: night,
+      breakMin: editing.isAllDay ? 0 : Math.max(0, Math.round(editing.breakMin ?? 0)),
+      vacationWeight:
+        category === 'vacation' ? (editing.vacationWeight === 0.5 ? 0.5 : 1) : undefined,
       commuteBeforeMin: editing.isAllDay ? 0 : Math.max(0, editing.commuteBeforeMin),
       commuteAfterMin: editing.isAllDay ? 0 : Math.max(0, editing.commuteAfterMin),
       startTime: editing.isAllDay ? undefined : (editing.startTime ?? '06:00'),
@@ -165,6 +212,72 @@ export function ProfilesView() {
               </div>
             </div>
 
+            {/* Category & Vacation Weight */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                  Profil-Kategorie (für Stunden- &amp; Urlaubskonto)
+                </label>
+                <select
+                  value={inferProfileCategory(editing)}
+                  onChange={(e) => {
+                    const nextCat = e.target.value as ShiftProfileCategory
+                    const shouldAllDay =
+                      nextCat === 'sick' || nextCat === 'off' || nextCat === 'special_leave'
+                        ? true
+                        : editing.isAllDay
+                    setEditing({
+                      ...editing,
+                      category: nextCat,
+                      isAllDay: shouldAllDay,
+                      ...(nextCat === 'vacation'
+                        ? { vacationWeight: editing.vacationWeight ?? 1 }
+                        : {}),
+                    })
+                  }}
+                  className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
+                >
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {inferProfileCategory(editing) === 'vacation' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                    Urlaubs-Faktor pro Tag
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { weight: 1, label: '1,0 Tag (Ganz)' },
+                      { weight: 0.5, label: '0,5 Tag (Halb)' },
+                    ].map((opt) => {
+                      const active = (editing.vacationWeight ?? 1) === opt.weight
+                      return (
+                        <button
+                          key={opt.weight}
+                          type="button"
+                          onClick={() =>
+                            setEditing({ ...editing, vacationWeight: opt.weight })
+                          }
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                            active
+                              ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB] dark:border-[#60A5FA] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]'
+                              : 'border-[#E5E4DF] bg-[#F7F7F5] text-[#52525B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Toggles */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E5E4DF] p-3 text-xs dark:border-[#2C3038]">
@@ -207,10 +320,10 @@ export function ProfilesView() {
               </label>
             </div>
 
-            {/* Times & Commute */}
+            {/* Times, Break & Commute */}
             {!editing.isAllDay && (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       Arbeitsbeginn
@@ -234,6 +347,40 @@ export function ProfilesView() {
                       onChange={(e) => setEditing({ ...editing, endTime: e.target.value })}
                       className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#111214]"
                     />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      Pause (Min.)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={180}
+                      value={editing.breakMin ?? 0}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          breakMin: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#111214]"
+                    />
+                    <div className="mt-1 flex gap-1">
+                      {[0, 30, 45].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setEditing({ ...editing, breakMin: m })}
+                          className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            (editing.breakMin ?? 0) === m
+                              ? 'bg-[#2563EB] text-white'
+                              : 'bg-[#E5E4DF]/70 text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
@@ -273,14 +420,30 @@ export function ProfilesView() {
                   </div>
                 </div>
 
-                {isNightShiftTimes(editing.startTime, editing.endTime) && (
-                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-3 py-1.5 text-xs font-medium text-[#0F766E] dark:text-teal-300">
-                    <Moon className="h-3.5 w-3.5" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB]/10 px-3 py-1 text-xs font-semibold text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
+                    <Clock className="h-3.5 w-3.5" />
                     <span>
-                      Nachtschicht automatisch erkannt (Endzeit ≤ Startzeit → Event läuft über Mitternacht bis zum Folgetag)
+                      Netto-Arbeitszeit:{' '}
+                      {formatHoursDe(
+                        calcProfileNetHours(
+                          editing.startTime,
+                          editing.endTime,
+                          editing.breakMin ?? 0,
+                        ),
+                      )}
                     </span>
-                  </div>
-                )}
+                  </span>
+
+                  {isNightShiftTimes(editing.startTime, editing.endTime) && (
+                    <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-3 py-1 text-xs font-medium text-[#0F766E] dark:text-teal-300">
+                      <Moon className="h-3.5 w-3.5" />
+                      <span>
+                        Nachtschicht automatisch erkannt (Endzeit ≤ Startzeit → Event läuft über Mitternacht bis zum Folgetag)
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -311,6 +474,12 @@ export function ProfilesView() {
             !profile.isAllDay &&
             (profile.isNightShift ||
               isNightShiftTimes(profile.startTime, profile.endTime))
+          const category = inferProfileCategory(profile)
+          const breakMin = profile.breakMin ?? 0
+          const netHours =
+            !profile.isAllDay
+              ? calcProfileNetHours(profile.startTime, profile.endTime, breakMin)
+              : 0
 
           return (
             <div
@@ -360,6 +529,19 @@ export function ProfilesView() {
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-medium text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
+                    {CATEGORY_LABELS[category]}
+                    {category === 'vacation' && profile.vacationWeight === 0.5 ? ' (0,5 T)' : ''}
+                  </span>
+
+                  {!profile.isAllDay && category === 'work' && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#2563EB]/10 px-2 py-0.5 font-mono font-semibold text-[#2563EB] tabular-nums dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
+                      <Clock className="h-3 w-3" />
+                      {formatHoursDe(netHours)}
+                      {breakMin > 0 ? ` (${breakMin}m P)` : ''}
+                    </span>
+                  )}
+
                   {isNight && (
                     <span
                       className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium"

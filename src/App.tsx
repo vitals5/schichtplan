@@ -4,6 +4,7 @@ import { PlannerView } from './components/PlannerView'
 import { PresenceView } from './components/PresenceView'
 import { ProfilesView } from './components/ProfilesView'
 import { SettingsView } from './components/SettingsView'
+import { StatsView } from './components/StatsView'
 import { AppProvider, useApp } from './context/AppContext'
 
 function ActiveTabView() {
@@ -12,6 +13,8 @@ function ActiveTabView() {
   switch (activeTab) {
     case 'planner':
       return <PlannerView />
+    case 'stats':
+      return <StatsView />
     case 'profiles':
       return <ProfilesView />
     case 'household':

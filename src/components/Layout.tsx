@@ -1,6 +1,7 @@
 import React from 'react'
 import {
   AlertTriangle,
+  BarChart3,
   CalendarDays,
   CheckCircle2,
   Layers,
@@ -21,6 +22,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>
 }> = [
   { id: 'planner', label: 'Planer', icon: CalendarDays },
+  { id: 'stats', label: 'Bilanz', icon: BarChart3 },
   { id: 'profiles', label: 'Profile', icon: Layers },
   { id: 'household', label: 'Haushalt', icon: Users },
   { id: 'presence', label: 'Präsenz', icon: Radio },
@@ -247,7 +249,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         aria-label="Mobile Navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E4DF] bg-[#FFFFFF]/95 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden dark:border-[#2C3038] dark:bg-[#191B1F]/95"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
             const active = activeTab === item.id
@@ -256,14 +258,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition sm:text-[11px] ${
+                className={`flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[10px] font-medium transition ${
                   active
                     ? 'text-[#2563EB] dark:text-[#60A5FA]'
                     : 'text-[#71717A] dark:text-[#A1A1AA]'
                 }`}
               >
-                <Icon className="h-5 w-5" />
-                <span className="truncate">{item.mobileLabel ?? item.label}</span>
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="max-w-full truncate">{item.mobileLabel ?? item.label}</span>
               </button>
             )
           })}

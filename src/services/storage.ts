@@ -1,7 +1,11 @@
 import {
   createDefaultAppConfig,
   createDefaultConnectionConfig,
+  createDefaultPersonWorkConfig,
   DEFAULT_HEATING_CONFIG,
+  DEFAULT_PERSON_WORK_CONFIG,
+  inferIsHolidayOverlay,
+  inferProfileCategory,
 } from '../data/defaults'
 import type {
   AppConfig,
@@ -9,6 +13,7 @@ import type {
   HAConnectionConfig,
   HeatingAutomationConfig,
   OverlayEvent,
+  PersonWorkConfig,
   ThemePreference,
 } from '../types'
 
@@ -17,6 +22,76 @@ const CONNECTION_KEY = 'schichtplan_ha_connection_v1'
 const THEME_KEY = 'schichtplan_theme_pref_v1'
 const EVENTS_CACHE_KEY = 'schichtplan_events_cache_v1'
 const OVERLAY_CACHE_KEY = 'schichtplan_overlay_cache_v1'
+
+export function normalizePersonWorkConfig(
+  raw?: Partial<PersonWorkConfig> | null,
+): PersonWorkConfig {
+  const base = createDefaultPersonWorkConfig()
+  if (!raw || typeof raw !== 'object') return base
+  const workdays = Array.isArray(raw.workdaysOfWeek)
+    ? Array.from(
+        new Set(
+          raw.workdaysOfWeek
+            .map((d) => Number(d))
+            .filter((d) => Number.isInteger(d) && d >= 1 && d <= 7),
+        ),
+      ).sort((a, b) => a - b)
+    : base.workdaysOfWeek
+
+  return {
+    targetMode: raw.targetMode === 'monthly_fixed' ? 'monthly_fixed' : 'weekly',
+    targetHoursPerWeek:
+      typeof raw.targetHoursPerWeek === 'number' && Number.isFinite(raw.targetHoursPerWeek)
+        ? Math.max(0, raw.targetHoursPerWeek)
+        : base.targetHoursPerWeek,
+    targetDaysPerWeek:
+      typeof raw.targetDaysPerWeek === 'number' && Number.isFinite(raw.targetDaysPerWeek)
+        ? Math.min(7, Math.max(0.5, raw.targetDaysPerWeek))
+        : base.targetDaysPerWeek,
+    targetHoursPerMonth:
+      typeof raw.targetHoursPerMonth === 'number' && Number.isFinite(raw.targetHoursPerMonth)
+        ? Math.max(0, raw.targetHoursPerMonth)
+        : base.targetHoursPerMonth,
+    targetDaysPerMonth:
+      typeof raw.targetDaysPerMonth === 'number' && Number.isFinite(raw.targetDaysPerMonth)
+        ? Math.min(31, Math.max(1, raw.targetDaysPerMonth))
+        : base.targetDaysPerMonth,
+    workdaysOfWeek: workdays,
+    excludeOverlayHolidaysFromTarget:
+      typeof raw.excludeOverlayHolidaysFromTarget === 'boolean'
+        ? raw.excludeOverlayHolidaysFromTarget
+        : base.excludeOverlayHolidaysFromTarget,
+    vacationUnit: raw.vacationUnit === 'hours' ? 'hours' : 'days',
+    annualVacationBaseDays:
+      typeof raw.annualVacationBaseDays === 'number' &&
+      Number.isFinite(raw.annualVacationBaseDays)
+        ? Math.max(0, raw.annualVacationBaseDays)
+        : base.annualVacationBaseDays,
+    autoScaleVacationByWorkdays:
+      typeof raw.autoScaleVacationByWorkdays === 'boolean'
+        ? raw.autoScaleVacationByWorkdays
+        : base.autoScaleVacationByWorkdays,
+    ...(typeof raw.annualVacationHoursOverride === 'number' &&
+    Number.isFinite(raw.annualVacationHoursOverride) &&
+    raw.annualVacationHoursOverride >= 0
+      ? { annualVacationHoursOverride: raw.annualVacationHoursOverride }
+      : {}),
+    vacationCarryOverByYear:
+      raw.vacationCarryOverByYear && typeof raw.vacationCarryOverByYear === 'object'
+        ? { ...raw.vacationCarryOverByYear }
+        : { ...DEFAULT_PERSON_WORK_CONFIG.vacationCarryOverByYear },
+    ...(typeof raw.carryOverExpiryDate === 'string' && raw.carryOverExpiryDate.trim()
+      ? { carryOverExpiryDate: raw.carryOverExpiryDate.trim() }
+      : {}),
+    absenceCreditMode: raw.absenceCreditMode === 'none' ? 'none' : 'daily_target',
+    nightShiftBoundaryMode:
+      raw.nightShiftBoundaryMode === 'split_midnight' ? 'split_midnight' : 'start_day',
+    yearAdjustments:
+      raw.yearAdjustments && typeof raw.yearAdjustments === 'object'
+        ? { ...raw.yearAdjustments }
+        : {},
+  }
+}
 
 function mergeHeatingConfig(
   raw?: Partial<HeatingAutomationConfig>,
@@ -41,13 +116,40 @@ function safeStorage(): Storage | null {
 export function normalizeAppConfig(raw?: Partial<AppConfig> | null): AppConfig {
   const defaults = createDefaultAppConfig()
   if (!raw || typeof raw !== 'object') return defaults
+  const rawProfiles =
+    Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : defaults.profiles
+  const rawPersons = Array.isArray(raw.persons) ? raw.persons : defaults.persons
+  const rawOverlays = Array.isArray(raw.overlays) ? raw.overlays : defaults.overlays
+
   return {
     version: 1,
     timeZone: typeof raw.timeZone === 'string' && raw.timeZone ? raw.timeZone : defaults.timeZone,
-    profiles:
-      Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : defaults.profiles,
-    persons: Array.isArray(raw.persons) ? raw.persons : defaults.persons,
-    overlays: Array.isArray(raw.overlays) ? raw.overlays : defaults.overlays,
+    profiles: rawProfiles.map((p) => {
+      const category = inferProfileCategory(p)
+      return {
+        ...p,
+        category,
+        breakMin:
+          p.isAllDay || typeof p.breakMin !== 'number' || !Number.isFinite(p.breakMin)
+            ? p.isAllDay
+              ? 0
+              : (p.id === 'homeoffice' ? 30 : 0)
+            : Math.max(0, Math.round(p.breakMin)),
+        ...(category === 'vacation'
+          ? { vacationWeight: p.vacationWeight === 0.5 ? 0.5 : 1 }
+          : {}),
+      }
+    }),
+    persons: rawPersons.map((person) => ({
+      ...person,
+      ...(person.workConfig
+        ? { workConfig: normalizePersonWorkConfig(person.workConfig) }
+        : {}),
+    })),
+    overlays: rawOverlays.map((o) => ({
+      ...o,
+      isHolidayCalendar: inferIsHolidayOverlay(o),
+    })),
     rotationPatterns:
       Array.isArray(raw.rotationPatterns) && raw.rotationPatterns.length > 0
         ? raw.rotationPatterns

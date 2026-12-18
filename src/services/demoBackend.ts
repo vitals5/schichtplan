@@ -96,6 +96,7 @@ function buildSeedEvents(): DemoStore {
       commuteAfterMin: profile.commuteAfterMin,
       isHomePresence: profile.isHomePresence,
       isAllDay: profile.isAllDay,
+      breakMin: profile.breakMin,
       notes,
     })
     return {
@@ -107,8 +108,18 @@ function buildSeedEvents(): DemoStore {
     }
   }
 
-  // Seed realistic shifts around `today` (-5 to +12 days)
+  const seedYear = today.slice(0, 4)
+  const isEarlierInSameYear = (ymd: string) =>
+    ymd.slice(0, 4) === seedYear && ymd < addDays(today, -6)
+
+  // Seed realistic shifts around `today` (-5 to +12 days) plus earlier-in-year vacation & sick entries
   const viktorEvents: RawHACalendarEvent[] = [
+    ...(isEarlierInSameYear(`${seedYear}-07-17`)
+      ? [makeShift('viktor', 'vacation_away', `${seedYear}-07-13`, `${seedYear}-07-17`, 'Sommerurlaub')]
+      : []),
+    ...(isEarlierInSameYear(`${seedYear}-10-13`)
+      ? [makeShift('viktor', 'sick', `${seedYear}-10-12`, `${seedYear}-10-13`, 'Erkältung')]
+      : []),
     makeShift('viktor', 'early', addDays(today, -4)),
     makeShift('viktor', 'early', addDays(today, -3)),
     makeShift('viktor', 'late', addDays(today, -2)),
@@ -122,6 +133,12 @@ function buildSeedEvents(): DemoStore {
   ]
 
   const annaEvents: RawHACalendarEvent[] = [
+    ...(isEarlierInSameYear(`${seedYear}-05-22`)
+      ? [makeShift('anna', 'vacation_away', `${seedYear}-05-18`, `${seedYear}-05-21`, 'Frühlingsurlaub')]
+      : []),
+    ...(isEarlierInSameYear(`${seedYear}-11-05`)
+      ? [makeShift('anna', 'sick', `${seedYear}-11-05`, `${seedYear}-11-05`, 'Krank')]
+      : []),
     makeShift('anna', 'late', addDays(today, -4)),
     makeShift('anna', 'late', addDays(today, -3)),
     makeShift('anna', 'homeoffice', addDays(today, -2)),

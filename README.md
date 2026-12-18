@@ -86,6 +86,7 @@ actions:
 - **Zeitraum-Auswahl**, **Einzeltag-Überschreibung**, **Schicht-Tausch** & **1-Klick „Heute doch Zuhause / Krank“**.
 - **Feiertage & Schulferien** als rein lesbare Hintergrund-Overlays (`calendar.*`).
 - **Live-Prognose-Leiste & „Was-wäre-wenn“-Simulator** im rein lesenden Tab **Präsenz**.
+- **Arbeitsstunden, Soll-Zeiten, Urlaubskonto & Krankentage** im Tab **Bilanz** sowie direkt als Monats-/Wochen-Leiste im Planer (Ist vs. Geplant vs. Soll inkl. Pausenabzug, Teilzeit-/Wochentags-Regeln, Feiertags-Abzug, Urlaubs-Anspruch/Genommen/Verplant/Offen in Tagen oder Stunden sowie Krankentage).
 
 ---
 
