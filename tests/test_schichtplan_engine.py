@@ -665,6 +665,15 @@ class SchichtPlanCalendarModelTests(unittest.TestCase):
         self.assertTrue((dist_dir / "index.html").is_file())
         self.assertTrue((dist_dir / "manifest.webmanifest").is_file())
         self.assertTrue((dist_dir / "sw.js").is_file())
+        manifest_data = json.loads(
+            (dist_dir / "manifest.webmanifest").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest_data.get("id"), "/schichtplan-app/")
+        self.assertEqual(manifest_data.get("start_url"), "/schichtplan-app/")
+        self.assertEqual(manifest_data.get("scope"), "/schichtplan-app/")
+        sw_text = (dist_dir / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("skipWaiting", sw_text)
+        self.assertIn("clientsClaim", sw_text)
 
 
 if __name__ == "__main__":

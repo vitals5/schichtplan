@@ -10,6 +10,7 @@ const pkg = JSON.parse(
 
 const disablePwa = process.env.VITE_DISABLE_PWA === '1'
 const outDir = process.env.VITE_OUT_DIR || 'dist'
+const pwaPath = process.env.VITE_PWA_PATH || './'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -31,13 +32,13 @@ export default defineConfig({
             injectRegister: false,
             includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
             manifest: {
-              id: './',
+              id: pwaPath,
               name: 'SchichtPlan',
               short_name: 'SchichtPlan',
               description:
                 'Shift, vacation, and presence planner for multi-person households with Home Assistant.',
-              start_url: './',
-              scope: './',
+              start_url: pwaPath,
+              scope: pwaPath,
               display: 'standalone',
               orientation: 'any',
               theme_color: '#18181B',
@@ -67,6 +68,8 @@ export default defineConfig({
               globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
               navigateFallback: null,
               runtimeCaching: [],
+              skipWaiting: true,
+              clientsClaim: true,
             },
           }),
         ]

@@ -678,6 +678,7 @@ export const en: Record<TranslationKey, string> = {
   'pwa.installBtn': 'Install app',
   'pwa.installIosHint': 'On iPhone / iPad, tap Share in Safari and choose “Add to Home Screen”.',
   'pwa.installGenericHint': 'Use the install icon in your browser’s address bar (Edge / Chrome) to install SchichtPlan as an app.',
+  'pwa.coexistHint': 'Home Assistant already installed as a PWA? If the address-bar install icon is hidden, use the browser menu (Edge: ⋯ → Apps → “Install this site as an app”; Chrome: ⋮ → “Cast, save, and share” → “Install page as app”). If the browser still blocks it, install SchichtPlan first and reinstall Home Assistant afterwards.',
   'pwa.runningStandalone': 'Running as an installed standalone app',
   'layout.haAppBadge': 'HA App',
 }

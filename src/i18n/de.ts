@@ -676,6 +676,7 @@ export const de = {
   'pwa.installBtn': 'App installieren',
   'pwa.installIosHint': 'Auf iPhone / iPad in Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.',
   'pwa.installGenericHint': 'Nutze das Installieren-Icon in der Adressleiste deines Browsers (Edge / Chrome), um SchichtPlan als App abzulegen.',
+  'pwa.coexistHint': 'Home Assistant bereits als PWA installiert? Falls das Adressleisten-Icon fehlt, installiere über das Browser-Menü (Edge: ⋯ → Apps → „Diese Seite als App installieren“; Chrome: ⋮ → „Streamen, speichern und teilen“ → „Seite als App installieren“). Blockiert der Browser trotzdem, installiere einmalig SchichtPlan zuerst und Home Assistant danach wieder.',
   'pwa.runningStandalone': 'Läuft als installierte Standalone-App',
   'layout.haAppBadge': 'HA App',
 } as const

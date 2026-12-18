@@ -1,12 +1,12 @@
 {
   "name": "schichtplan",
   "private": true,
-  "version": "1.10.1",
+  "version": "1.10.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:ha": "VITE_BASE_PATH=./ VITE_OUT_DIR=custom_components/schichtplan/frontend/dist vite build",
+    "build:ha": "VITE_BASE_PATH=./ VITE_PWA_PATH=/schichtplan-app/ VITE_OUT_DIR=custom_components/schichtplan/frontend/dist vite build",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "lint": "oxlint",

@@ -417,6 +417,11 @@ export function SettingsView() {
                       {isIos ? t('pwa.installIosHint') : t('pwa.installGenericHint')}
                     </p>
                   )}
+                  {!isStandalone && !isIos && (
+                    <p className="text-[11px] leading-relaxed text-[#71717A] dark:text-[#A1A1AA]">
+                      {t('pwa.coexistHint')}
+                    </p>
+                  )}
                 </div>
               </div>
               {!isStandalone && canPromptInstall && (

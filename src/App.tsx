@@ -107,7 +107,7 @@ function OAuthSignInScreen() {
         </button>
 
         {!isStandalone && (
-          <div className="mt-5 border-t border-[#E5E4DF] pt-4 text-xs text-[#71717A] dark:border-[#2C3038] dark:text-[#A1A1AA]">
+          <div className="mt-5 space-y-2.5 border-t border-[#E5E4DF] pt-4 text-xs text-[#71717A] dark:border-[#2C3038] dark:text-[#A1A1AA]">
             {canPromptInstall ? (
               <button
                 type="button"
@@ -120,6 +120,11 @@ function OAuthSignInScreen() {
             ) : (
               <p className="text-center leading-relaxed">
                 {isIos ? t('pwa.installIosHint') : t('pwa.installGenericHint')}
+              </p>
+            )}
+            {!isIos && (
+              <p className="text-center text-[11px] leading-relaxed opacity-90">
+                {t('pwa.coexistHint')}
               </p>
             )}
           </div>
