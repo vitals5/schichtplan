@@ -35,12 +35,21 @@ function OAuthSignInScreen() {
     t,
     language,
     setLanguagePreference,
+    isSameOriginPwa,
+    isHostedPwa,
     oauthStatus,
     oauthError,
+    oauthTargetUrl,
+    setOauthTargetUrl,
     startOAuthLogin,
   } = useApp()
   const { isStandalone, isIos, canPromptInstall, promptInstall } = usePwaInstall()
   const isAuthenticating = oauthStatus === 'authenticating'
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    startOAuthLogin(oauthTargetUrl)
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#F7F7F5] px-4 py-8 text-[#18181B] dark:bg-[#111214] dark:text-[#F4F4F5]">
@@ -85,26 +94,50 @@ function OAuthSignInScreen() {
           {t('pwa.signInDesc')}
         </p>
 
-        {oauthError && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{oauthError}</span>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={startOAuthLogin}
-          disabled={isAuthenticating}
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1D4ED8] disabled:opacity-60"
-        >
-          {isAuthenticating ? (
-            <RefreshCw className="h-4 w-4 animate-spin" />
-          ) : (
-            <LogIn className="h-4 w-4" />
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {isHostedPwa && (
+            <div>
+              <label
+                htmlFor="oauth-ha-url"
+                className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]"
+              >
+                {t('pwa.haUrlLabel')}
+              </label>
+              <input
+                id="oauth-ha-url"
+                type="url"
+                required
+                value={oauthTargetUrl}
+                onChange={(e) => setOauthTargetUrl(e.target.value)}
+                placeholder={t('pwa.haUrlPlaceholder')}
+                className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2.5 font-mono text-sm text-[#18181B] outline-none focus:border-[#2563EB] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]"
+              />
+              <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                {t('pwa.haUrlHint')}
+              </p>
+            </div>
           )}
-          <span>{isAuthenticating ? t('pwa.signingIn') : t('pwa.signInButton')}</span>
-        </button>
+
+          {oauthError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{oauthError}</span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isAuthenticating}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1D4ED8] disabled:opacity-60"
+          >
+            {isAuthenticating ? (
+              <RefreshCw className="h-4 w-4 animate-spin" />
+            ) : (
+              <LogIn className="h-4 w-4" />
+            )}
+            <span>{isAuthenticating ? t('pwa.signingIn') : t('pwa.signInButton')}</span>
+          </button>
+        </form>
 
         {!isStandalone && (
           <div className="mt-5 space-y-2.5 border-t border-[#E5E4DF] pt-4 text-xs text-[#71717A] dark:border-[#2C3038] dark:text-[#A1A1AA]">
@@ -122,7 +155,7 @@ function OAuthSignInScreen() {
                 {isIos ? t('pwa.installIosHint') : t('pwa.installGenericHint')}
               </p>
             )}
-            {!isIos && (
+            {isSameOriginPwa && !isIos && (
               <p className="text-center text-[11px] leading-relaxed opacity-90">
                 {t('pwa.coexistHint')}
               </p>
@@ -135,9 +168,9 @@ function OAuthSignInScreen() {
 }
 
 function AppContent() {
-  const { isSameOriginPwa, oauthStatus } = useApp()
+  const { isOAuthPwa, oauthStatus } = useApp()
 
-  if (isSameOriginPwa && oauthStatus !== 'authenticated') {
+  if (isOAuthPwa && oauthStatus !== 'authenticated') {
     return <OAuthSignInScreen />
   }
 

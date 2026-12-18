@@ -78,6 +78,7 @@ export class HAClient implements CalendarBackend {
   private accessToken: string
   private getAccessToken?: (forceRefresh?: boolean) => Promise<string>
   private onAuthExpired?: () => void
+  private preferWebSocket: boolean
   private fetchFn: typeof fetch
   private wsClient: HAWebSocketClient
 
@@ -86,6 +87,7 @@ export class HAClient implements CalendarBackend {
     accessToken: string
     getAccessToken?: (forceRefresh?: boolean) => Promise<string>
     onAuthExpired?: () => void
+    preferWebSocket?: boolean
     fetchFn?: typeof fetch
     createWebSocket?: WebSocketFactory
   }) {
@@ -93,6 +95,7 @@ export class HAClient implements CalendarBackend {
     this.accessToken = options.accessToken.trim()
     this.getAccessToken = options.getAccessToken
     this.onAuthExpired = options.onAuthExpired
+    this.preferWebSocket = Boolean(options.preferWebSocket)
     this.fetchFn = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
     this.wsClient = new HAWebSocketClient({
       baseUrl: this.baseUrl,
@@ -314,11 +317,20 @@ export class HAClient implements CalendarBackend {
 
   async testConnection(): Promise<HAConnectionTestResult> {
     try {
-      await this.requestJson<{ message?: string }>('/api/')
-      const [haCfg, states] = await Promise.all([
-        this.requestJson<HAConfigResponse>('/api/config'),
-        this.requestJson<HAStateItem[]>('/api/states'),
-      ])
+      let haCfg: HAConfigResponse
+      let states: HAStateItem[]
+      if (this.preferWebSocket) {
+        ;[haCfg, states] = await Promise.all([
+          this.wsClient.sendCommand<HAConfigResponse>({ type: 'get_config' }),
+          this.wsClient.sendCommand<HAStateItem[]>({ type: 'get_states' }),
+        ])
+      } else {
+        await this.requestJson<{ message?: string }>('/api/')
+        ;[haCfg, states] = await Promise.all([
+          this.requestJson<HAConfigResponse>('/api/config'),
+          this.requestJson<HAStateItem[]>('/api/states'),
+        ])
+      }
 
       const calendars: HADiscoveredEntity[] = []
       const persons: HADiscoveredEntity[] = []
@@ -380,7 +392,9 @@ export class HAClient implements CalendarBackend {
   }
 
   async fetchLiveStage2States(personEntityIds: string[]): Promise<LiveStage2StatesResult> {
-    const states = await this.requestJson<HAStateItem[]>('/api/states')
+    const states = this.preferWebSocket
+      ? await this.wsClient.sendCommand<HAStateItem[]>({ type: 'get_states' })
+      : await this.requestJson<HAStateItem[]>('/api/states')
     const byId = new Map<string, HAStateItem>()
 
     for (const item of states) {
@@ -481,12 +495,110 @@ export class HAClient implements CalendarBackend {
     }
   }
 
+  private normalizeWsCalendarEvents(rawEvents: unknown[]): RawHACalendarEvent[] {
+    const out: RawHACalendarEvent[] = []
+    for (const item of rawEvents) {
+      if (!item || typeof item !== 'object') continue
+      const ev = item as Record<string, unknown>
+      const toBound = (val: unknown): { date?: string; dateTime?: string } => {
+        if (val && typeof val === 'object') {
+          const obj = val as Record<string, unknown>
+          if (typeof obj.dateTime === 'string') return { dateTime: obj.dateTime }
+          if (typeof obj.date === 'string') return { date: obj.date.slice(0, 10) }
+        }
+        if (typeof val === 'string') {
+          const s = val.trim()
+          if (s.includes('T') || s.includes(' ')) return { dateTime: s }
+          return { date: s.slice(0, 10) }
+        }
+        return {}
+      }
+      out.push({
+        summary: String(ev.summary ?? ''),
+        start: toBound(ev.start),
+        end: toBound(ev.end),
+        ...(typeof ev.description === 'string' ? { description: ev.description } : {}),
+        ...(typeof ev.location === 'string' ? { location: ev.location } : {}),
+        ...(typeof ev.uid === 'string' ? { uid: ev.uid } : {}),
+        ...(typeof ev.recurrence_id === 'string' ? { recurrence_id: ev.recurrence_id } : {}),
+      })
+    }
+    return out
+  }
+
+  private async fetchEventsViaWebSocket(
+    cleanId: string,
+    startIso: string,
+    endIso: string,
+  ): Promise<RawHACalendarEvent[]> {
+    try {
+      const wsRes = await this.wsClient.sendCommand<{ events?: unknown[] }>({
+        type: 'schichtplan/get_events',
+        entity_id: cleanId,
+        start: startIso,
+        end: endIso,
+      })
+      if (Array.isArray(wsRes?.events)) {
+        return this.normalizeWsCalendarEvents(wsRes.events)
+      }
+      return []
+    } catch (wsErr) {
+      const code =
+        wsErr && typeof wsErr === 'object' && 'code' in wsErr
+          ? String((wsErr as { code?: unknown }).code ?? '')
+          : ''
+      const wsMsg = wsErr instanceof Error ? wsErr.message : ''
+      if (code === 'entity_not_found' || /nicht gefunden|not found/i.test(wsMsg)) {
+        throw new HAClientError(
+          translate(getActiveRuntimeLanguage(), 'err.calendarNotFound400', {
+            entityId: cleanId,
+          }),
+          400,
+        )
+      }
+      if (!isUnknownCommandError(wsErr)) {
+        throw wsErr
+      }
+      const svcRes = await this.wsClient.sendCommand<{
+        response?: Record<string, { events?: unknown[] }>
+      }>({
+        type: 'call_service',
+        domain: 'calendar',
+        service: 'get_events',
+        service_data: {
+          start_date_time: startIso,
+          end_date_time: endIso,
+        },
+        target: { entity_id: cleanId },
+        return_response: true,
+      })
+      const events = svcRes?.response?.[cleanId]?.events
+      return Array.isArray(events) ? this.normalizeWsCalendarEvents(events) : []
+    }
+  }
+
   async fetchEvents(
     entityId: string,
     startIso: string,
     endIso: string,
   ): Promise<RawHACalendarEvent[]> {
     const cleanId = entityId.trim().toLowerCase()
+    if (this.preferWebSocket) {
+      try {
+        return await this.fetchEventsViaWebSocket(cleanId, startIso, endIso)
+      } catch (err) {
+        const lang = getActiveRuntimeLanguage()
+        if (err instanceof HAClientError) throw err
+        throw new HAClientError(
+          err instanceof Error
+            ? translate(lang, 'err.calendarError', {
+                entityId: cleanId,
+                message: err.message,
+              })
+            : translate(lang, 'err.calendarLoadFailed', { entityId: cleanId }),
+        )
+      }
+    }
     const query = `start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
     try {
       return await this.requestJson<RawHACalendarEvent[]>(
@@ -566,9 +678,8 @@ export class HAClient implements CalendarBackend {
         },
       })
     } catch {
-      // Fallback to REST /api/services/calendar/create_event
+      // Fallback to calendar.create_event service (over WS in WebSocket-only mode, else REST)
       const serviceBody: Record<string, string> = {
-        entity_id: entityId,
         summary: input.summary,
         description: input.description,
       }
@@ -579,10 +690,20 @@ export class HAClient implements CalendarBackend {
         serviceBody.start_date_time = input.dtstart
         serviceBody.end_date_time = input.dtend
       }
-      await this.requestJson('/api/services/calendar/create_event', {
-        method: 'POST',
-        body: JSON.stringify(serviceBody),
-      })
+      if (this.preferWebSocket) {
+        await this.wsClient.sendCommand({
+          type: 'call_service',
+          domain: 'calendar',
+          service: 'create_event',
+          service_data: serviceBody,
+          target: { entity_id: entityId },
+        })
+      } else {
+        await this.requestJson('/api/services/calendar/create_event', {
+          method: 'POST',
+          body: JSON.stringify({ entity_id: entityId, ...serviceBody }),
+        })
+      }
     }
     void this.triggerSensorRefresh()
   }

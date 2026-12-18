@@ -23,7 +23,7 @@ import { useApp } from '../context/AppContext'
 import { usePwaInstall } from '../hooks/usePwaInstall'
 import { getLocaleTag } from '../i18n'
 import { isMixedContentBlocked } from '../services/haClient'
-import { resolvePwaInstallUrl } from '../services/haOAuth'
+import { buildHostedPwaLaunchUrl, resolvePwaInstallUrl } from '../services/haOAuth'
 import { isHACompanionApp } from '../services/haPanelBridge'
 import type {
   HAConnectionTestResult,
@@ -38,6 +38,7 @@ export function SettingsView() {
     isHAPanel,
     haExternalUrl,
     isSameOriginPwa,
+    isOAuthPwa,
     logoutOAuth,
     haLiveSensors,
     syncStatus,
@@ -71,6 +72,8 @@ export function SettingsView() {
     currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
     externalUrl: haExternalUrl,
   })
+  const haOriginForHosted = pwaInstallInfo.url.replace(/\/schichtplan-app\/?$/, '')
+  const hostedPwaUrl = buildHostedPwaLaunchUrl(haOriginForHosted)
   const inCompanionApp = isHACompanionApp()
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
@@ -87,7 +90,7 @@ export function SettingsView() {
   const hasConnectionIssue =
     syncStatus === 'error' || Boolean(syncError) || testResult?.ok === false
   const showCorsHelper =
-    !isHAPanel && !isSameOriginPwa && (connection.mode !== 'ha' || hasConnectionIssue)
+    !isHAPanel && !isOAuthPwa && (connection.mode !== 'ha' || hasConnectionIssue)
 
   const handleSaveAndConnect = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -146,7 +149,7 @@ export function SettingsView() {
   }
 
   const handleCopyPwaUrl = async () => {
-    const url = pwaInstallInfo.url
+    const url = hostedPwaUrl
     try {
       await navigator.clipboard.writeText(url)
       addToast('success', t('pwa.linkCopiedToast'))
@@ -194,7 +197,7 @@ export function SettingsView() {
             </p>
           </div>
 
-          {!isHAPanel && !isSameOriginPwa && (
+          {!isHAPanel && !isOAuthPwa && (
             <div className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]">
               <button
                 type="button"
@@ -280,17 +283,17 @@ export function SettingsView() {
               </div>
 
               <a
-                href={pwaInstallInfo.url}
+                href={hostedPwaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-[11px] font-medium break-all text-[#2563EB] transition hover:border-[#2563EB]/40 hover:underline dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#60A5FA]"
               >
-                {pwaInstallInfo.url}
+                {hostedPwaUrl}
               </a>
 
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={pwaInstallInfo.url}
+                  href={hostedPwaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
@@ -311,7 +314,7 @@ export function SettingsView() {
                     type="button"
                     onClick={() => {
                       void navigator
-                        .share({ title: t('app.name'), url: pwaInstallInfo.url })
+                        .share({ title: t('app.name'), url: hostedPwaUrl })
                         .catch(() => undefined)
                     }}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#18181B] transition hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#F4F4F5] dark:hover:bg-[#22252B]"
@@ -325,6 +328,16 @@ export function SettingsView() {
               <p className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
                 {t('pwa.panelInstallSteps')}
               </p>
+
+              <a
+                href={pwaInstallInfo.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-[#71717A] underline-offset-2 hover:text-[#18181B] hover:underline dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]"
+              >
+                <ExternalLink className="h-3 w-3 shrink-0" />
+                <span>{t('pwa.localFallbackLink')}</span>
+              </a>
 
               {pwaInstallInfo.usedExternalUrl && (
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
@@ -346,7 +359,7 @@ export function SettingsView() {
               )}
             </div>
           </div>
-        ) : isSameOriginPwa && connection.mode === 'ha_oauth' ? (
+        ) : isOAuthPwa && connection.mode === 'ha_oauth' ? (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
               <div className="flex items-start gap-2.5">
@@ -355,6 +368,9 @@ export function SettingsView() {
                   <p className="font-bold">{t('pwa.connectedTitle')}</p>
                   <p className="opacity-90">{t('pwa.connectedDesc')}</p>
                   <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
+                    {connection.baseUrl && (
+                      <span>{t('pwa.connectedHost', { url: connection.baseUrl })}</span>
+                    )}
                     {discoveredCalendars.length > 0 && (
                       <span>
                         {t('settings.detectedSummary', {
@@ -417,7 +433,7 @@ export function SettingsView() {
                       {isIos ? t('pwa.installIosHint') : t('pwa.installGenericHint')}
                     </p>
                   )}
-                  {!isStandalone && !isIos && (
+                  {isSameOriginPwa && !isStandalone && !isIos && (
                     <p className="text-[11px] leading-relaxed text-[#71717A] dark:text-[#A1A1AA]">
                       {t('pwa.coexistHint')}
                     </p>
@@ -764,7 +780,7 @@ export function SettingsView() {
         <span className="font-mono text-[11px]">
           {isHAPanel
             ? t('settings.runtimePanel')
-            : isSameOriginPwa
+            : isOAuthPwa
               ? t('layout.haAppBadge')
               : t('settings.runtimeStandalone')}
         </span>

@@ -87,6 +87,25 @@ export class HAWebSocketClient {
     if (this.ws && this.ws.readyState === 1) {
       return
     }
+    try {
+      await this.connectOnce(false)
+    } catch (err) {
+      if (
+        err instanceof HAWebSocketError &&
+        err.code === 'auth_invalid' &&
+        this.getAccessToken
+      ) {
+        await this.connectOnce(true)
+        return
+      }
+      throw err
+    }
+  }
+
+  private async connectOnce(forceRefreshToken: boolean): Promise<void> {
+    if (this.ws && this.ws.readyState === 1) {
+      return
+    }
     if (this.connectPromise) {
       return this.connectPromise
     }
@@ -146,7 +165,7 @@ export class HAWebSocketClient {
           void (async () => {
             try {
               const token = this.getAccessToken
-                ? await this.getAccessToken(false)
+                ? await this.getAccessToken(forceRefreshToken)
                 : this.accessToken
               if (token) {
                 this.accessToken = token

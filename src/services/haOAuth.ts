@@ -2,7 +2,14 @@ import { getHAPanelBridge } from './haPanelBridge'
 
 export const OAUTH_TOKEN_KEY = 'schichtplan_ha_oauth_v1'
 export const OAUTH_STATE_KEY = 'schichtplan_ha_oauth_state_v1'
+export const OAUTH_TARGET_URL_KEY = 'schichtplan_ha_oauth_target_v1'
 export const PWA_APP_PATH = '/schichtplan-app'
+export const PWA_OAUTH_TOKEN_PATH = '/schichtplan-app/oauth/token'
+export const OFFICIAL_PWA_BASE_URL = 'https://schichtplan.vs-net.uk/'
+export const HOSTED_PWA_ORIGINS = [
+  'https://schichtplan.vs-net.uk',
+  'https://vitals5.github.io',
+] as const
 
 const STATE_TTL_MS = 10 * 60 * 1000
 const DEFAULT_TOKEN_BUFFER_MS = 60_000
@@ -18,6 +25,7 @@ export interface HAOAuthTokens {
 interface StoredOAuthState {
   state: string
   createdAtMs: number
+  haBaseUrl?: string
 }
 
 export class HAOAuthExpiredError extends Error {
@@ -58,12 +66,101 @@ export function isSameOriginHAPwa(pathname?: string): boolean {
   return path === PWA_APP_PATH || path.startsWith(`${PWA_APP_PATH}/`)
 }
 
+export function isHostedPwaOrigin(origin?: string): boolean {
+  if (getHAPanelBridge()) return false
+  const norm = normalizeOrigin(origin).toLowerCase()
+  return (HOSTED_PWA_ORIGINS as readonly string[]).includes(norm)
+}
+
+export function isOAuthPwaApp(origin?: string, pathname?: string): boolean {
+  return isSameOriginHAPwa(pathname) || isHostedPwaOrigin(origin)
+}
+
+export function isValidHaOAuthUrl(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'https:') return Boolean(parsed.hostname)
+    if (parsed.protocol === 'http:') {
+      return (
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === '[::1]'
+      )
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+export function extractHaUrlParam(search: string): string | null {
+  const raw = new URLSearchParams(search).get('ha')
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!isValidHaOAuthUrl(trimmed)) return null
+  try {
+    return normalizeOrigin(new URL(trimmed).origin)
+  } catch {
+    return null
+  }
+}
+
+export function loadStoredOAuthTargetUrl(): string {
+  const raw = safeLocalStorage()?.getItem(OAUTH_TARGET_URL_KEY)
+  if (!raw) return ''
+  return isValidHaOAuthUrl(raw) ? normalizeOrigin(raw) : ''
+}
+
+export function saveStoredOAuthTargetUrl(baseUrl: string): void {
+  const norm = normalizeOrigin(baseUrl)
+  if (!norm || !isValidHaOAuthUrl(norm)) return
+  safeLocalStorage()?.setItem(OAUTH_TARGET_URL_KEY, norm)
+}
+
+export function clearStoredOAuthTargetUrl(): void {
+  safeLocalStorage()?.removeItem(OAUTH_TARGET_URL_KEY)
+}
+
+export function buildHostedPwaLaunchUrl(
+  haBaseUrl: string,
+  hostedBaseUrl = OFFICIAL_PWA_BASE_URL,
+): string {
+  const cleanHost = hostedBaseUrl.endsWith('/') ? hostedBaseUrl : `${hostedBaseUrl}/`
+  const cleanHa = normalizeOrigin(haBaseUrl)
+  return cleanHa ? `${cleanHost}?ha=${encodeURIComponent(cleanHa)}` : cleanHost
+}
+
 export function getOAuthClientId(origin?: string): string {
   return `${normalizeOrigin(origin)}/`
 }
 
-export function getOAuthRedirectUri(origin?: string): string {
-  return `${normalizeOrigin(origin)}${PWA_APP_PATH}/`
+export function getOAuthRedirectUri(origin?: string, pathname?: string): string {
+  const base = normalizeOrigin(origin)
+  if (pathname !== undefined) {
+    if (pathname === PWA_APP_PATH || pathname.startsWith(`${PWA_APP_PATH}/`)) {
+      return `${base}${PWA_APP_PATH}/`
+    }
+    if (pathname === '/schichtplan' || pathname.startsWith('/schichtplan/')) {
+      return `${base}/schichtplan/`
+    }
+    return `${base}/`
+  }
+  if (origin !== undefined) {
+    return `${base}${PWA_APP_PATH}/`
+  }
+  if (typeof window !== 'undefined') {
+    const winPath = window.location.pathname
+    if (winPath === PWA_APP_PATH || winPath.startsWith(`${PWA_APP_PATH}/`)) {
+      return `${base}${PWA_APP_PATH}/`
+    }
+    if (winPath === '/schichtplan' || winPath.startsWith('/schichtplan/')) {
+      return `${base}/schichtplan/`
+    }
+    return `${base}/`
+  }
+  return `${base}${PWA_APP_PATH}/`
 }
 
 function isSecurePwaOrigin(origin: string): boolean {
@@ -156,9 +253,14 @@ function generateRandomState(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
-export function createAndStoreOAuthState(): string {
+export function createAndStoreOAuthState(haBaseUrl?: string): string {
   const state = generateRandomState()
-  const payload = JSON.stringify({ state, createdAtMs: Date.now() } satisfies StoredOAuthState)
+  const cleanHa = haBaseUrl ? normalizeOrigin(haBaseUrl) : undefined
+  const payload = JSON.stringify({
+    state,
+    createdAtMs: Date.now(),
+    ...(cleanHa ? { haBaseUrl: cleanHa } : {}),
+  } satisfies StoredOAuthState)
   safeSessionStorage()?.setItem(OAUTH_STATE_KEY, payload)
   safeLocalStorage()?.setItem(OAUTH_STATE_KEY, payload)
   return state
@@ -170,7 +272,11 @@ function readStoredState(storage: Storage | null): StoredOAuthState | null {
   try {
     const parsed = JSON.parse(raw) as Partial<StoredOAuthState>
     if (typeof parsed.state === 'string' && typeof parsed.createdAtMs === 'number') {
-      return { state: parsed.state, createdAtMs: parsed.createdAtMs }
+      return {
+        state: parsed.state,
+        createdAtMs: parsed.createdAtMs,
+        ...(typeof parsed.haBaseUrl === 'string' ? { haBaseUrl: parsed.haBaseUrl } : {}),
+      }
     }
     return null
   } catch {
@@ -178,32 +284,83 @@ function readStoredState(storage: Storage | null): StoredOAuthState | null {
   }
 }
 
-export function verifyAndConsumeOAuthState(
+export function verifyAndConsumeOAuthStateWithContext(
   receivedState: string | null,
   nowMs = Date.now(),
-): boolean {
+): { valid: boolean; haBaseUrl: string | null } {
   const sess = readStoredState(safeSessionStorage())
   const local = readStoredState(safeLocalStorage())
   safeSessionStorage()?.removeItem(OAUTH_STATE_KEY)
   safeLocalStorage()?.removeItem(OAUTH_STATE_KEY)
 
   const stored = sess ?? local
-  if (!stored) return false
-  if (nowMs - stored.createdAtMs > STATE_TTL_MS) return false
-  return Boolean(receivedState && receivedState === stored.state)
+  if (!stored) return { valid: false, haBaseUrl: null }
+  if (nowMs - stored.createdAtMs > STATE_TTL_MS) {
+    return { valid: false, haBaseUrl: null }
+  }
+  const valid = Boolean(receivedState && receivedState === stored.state)
+  return {
+    valid,
+    haBaseUrl: valid && stored.haBaseUrl ? normalizeOrigin(stored.haBaseUrl) : null,
+  }
 }
 
-export function buildOAuthAuthorizeUrl(origin: string, state: string): string {
-  const base = normalizeOrigin(origin)
-  const clientId = getOAuthClientId(base)
-  const redirectUri = getOAuthRedirectUri(base)
+export function verifyAndConsumeOAuthState(
+  receivedState: string | null,
+  nowMs = Date.now(),
+): boolean {
+  return verifyAndConsumeOAuthStateWithContext(receivedState, nowMs).valid
+}
+
+export function buildOAuthAuthorizeUrl(
+  haBaseUrl: string,
+  state: string,
+  clientOrigin?: string,
+  clientPathname?: string,
+): string {
+  const haBase = normalizeOrigin(haBaseUrl)
+  const effOrigin = clientOrigin ? normalizeOrigin(clientOrigin) : haBase
+  const clientId = getOAuthClientId(effOrigin)
+  const redirectUri = getOAuthRedirectUri(
+    effOrigin,
+    clientOrigin ? (clientPathname ?? '/') : PWA_APP_PATH,
+  )
   return (
-    `${base}/auth/authorize` +
+    `${haBase}/auth/authorize` +
     `?response_type=code` +
     `&client_id=${encodeURIComponent(clientId)}` +
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
     `&state=${encodeURIComponent(state)}`
   )
+}
+
+export function resolveTokenEndpoints(haBaseUrl: string, clientOrigin?: string): string[] {
+  const haBase = normalizeOrigin(haBaseUrl)
+  const appOrigin = clientOrigin ? normalizeOrigin(clientOrigin) : ''
+  if (!appOrigin || haBase === appOrigin) {
+    return [`${haBase}/auth/token`]
+  }
+  return [`${haBase}${PWA_OAUTH_TOKEN_PATH}`, `${haBase}/auth/token`]
+}
+
+async function postTokenWithFallback(
+  endpoints: string[],
+  body: URLSearchParams,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  let lastResp: Response | null = null
+  for (let i = 0; i < endpoints.length; i += 1) {
+    const resp = await fetchImpl(endpoints[i], {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    })
+    lastResp = resp
+    if (resp.status !== 404 || i === endpoints.length - 1) {
+      return resp
+    }
+  }
+  return lastResp!
 }
 
 export function extractOAuthCallbackParams(search: string): {
@@ -230,10 +387,12 @@ interface TokenResponseBody {
 export async function exchangeOAuthCode(options: {
   origin: string
   code: string
+  clientOrigin?: string
   fetchFn?: typeof fetch
 }): Promise<HAOAuthTokens> {
   const baseUrl = normalizeOrigin(options.origin)
-  const clientId = getOAuthClientId(baseUrl)
+  const clientOrigin = options.clientOrigin ? normalizeOrigin(options.clientOrigin) : baseUrl
+  const clientId = getOAuthClientId(clientOrigin)
   const fetchImpl = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -241,11 +400,8 @@ export async function exchangeOAuthCode(options: {
     client_id: clientId,
   })
 
-  const response = await fetchImpl(`${baseUrl}/auth/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  })
+  const endpoints = resolveTokenEndpoints(baseUrl, options.clientOrigin)
+  const response = await postTokenWithFallback(endpoints, body, fetchImpl)
 
   if (!response.ok) {
     const text = await response.text().catch(() => '')
@@ -272,6 +428,7 @@ export async function exchangeOAuthCode(options: {
 
 export async function refreshOAuthTokens(options: {
   tokens: HAOAuthTokens
+  clientOrigin?: string
   fetchFn?: typeof fetch
 }): Promise<HAOAuthTokens> {
   const key = options.tokens.refreshToken
@@ -286,11 +443,11 @@ export async function refreshOAuthTokens(options: {
       client_id: options.tokens.clientId,
     })
 
-    const response = await fetchImpl(`${normalizeOrigin(options.tokens.baseUrl)}/auth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    })
+    const endpoints = resolveTokenEndpoints(
+      options.tokens.baseUrl,
+      options.clientOrigin ?? options.tokens.clientId,
+    )
+    const response = await postTokenWithFallback(endpoints, body, fetchImpl)
 
     if (response.status === 400 || response.status === 401) {
       clearStoredOAuthTokens()
@@ -326,6 +483,7 @@ export async function refreshOAuthTokens(options: {
 export async function getValidOAuthAccessToken(options: {
   origin: string
   forceRefresh?: boolean
+  clientOrigin?: string
   fetchFn?: typeof fetch
 }): Promise<string> {
   const stored = loadStoredOAuthTokens(options.origin)
@@ -337,6 +495,7 @@ export async function getValidOAuthAccessToken(options: {
   }
   const refreshed = await refreshOAuthTokens({
     tokens: stored,
+    clientOrigin: options.clientOrigin,
     fetchFn: options.fetchFn,
   })
   return refreshed.accessToken
@@ -344,6 +503,7 @@ export async function getValidOAuthAccessToken(options: {
 
 export async function revokeOAuthTokens(options: {
   tokens: HAOAuthTokens | null
+  clientOrigin?: string
   fetchFn?: typeof fetch
 }): Promise<void> {
   const fetchImpl = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
@@ -353,11 +513,11 @@ export async function revokeOAuthTokens(options: {
         action: 'revoke',
         token: options.tokens.refreshToken,
       })
-      await fetchImpl(`${normalizeOrigin(options.tokens.baseUrl)}/auth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      }).catch(() => undefined)
+      const endpoints = resolveTokenEndpoints(
+        options.tokens.baseUrl,
+        options.clientOrigin ?? options.tokens.clientId,
+      )
+      await postTokenWithFallback(endpoints, body, fetchImpl).catch(() => undefined)
     }
   } finally {
     clearStoredOAuthTokens()

@@ -13,7 +13,7 @@
 - **Native Home Assistant integration** (`custom_components/schichtplan`) — no separate web hosting, no manual CORS setup, and no access tokens required.
 - **Embedded sidebar panel** (`/schichtplan`) using your active Home Assistant session with live synchronization across devices.
 - **Companion Android APK** ([`android/`](android/README.md)) that wraps the `/schichtplan` subpanel as a standalone fullscreen app with persistent login and strict HTTPS/TLS security.
-- **Standalone PWA for iOS, iPadOS & Windows** served directly by Home Assistant at `https://<your-ha-host>/schichtplan-app/` — same-origin OAuth2 login, zero extra hosting, no CORS setup, and its own manifest scope alongside the Home Assistant app.
+- **Standalone PWA for iOS, iPadOS & Windows** served at `https://schichtplan.vs-net.uk/` (with a one-click launch link inside Home Assistant Settings) — WebSocket-only backend + zero-config OAuth2 token proxy in the integration, no custom subdomain, no manual CORS setup, no access tokens, and installs cleanly alongside an already-installed Home Assistant PWA.
 - **Fully bilingual UI (English & German)** — automatically follows your Home Assistant user language, browser language, or Android app language (with a manual override in Settings).
 
 ---
@@ -54,17 +54,16 @@
 
 ## Standalone PWA (iOS, iPadOS & Windows)
 
-Home Assistant serves a dedicated same-origin PWA directly from the integration bundle at:
+SchichtPlan automatically deploys a zero-config standalone PWA to:
 
 ```text
-https://<your-ha-host>/schichtplan-app/
+https://schichtplan.vs-net.uk/
 ```
 
-- **Same-origin HA login (OAuth2):** Sign in with your normal Home Assistant account (including 2FA/passkeys). Tokens refresh silently in the background — no manual access tokens or CORS configuration required.
-- **Separate app scope:** Uses its own `manifest.webmanifest` and scoped service worker (`/schichtplan-app/`), so it installs with the SchichtPlan name and icon right alongside the Home Assistant app.
-- **Windows (Edge / Chrome):** Open `https://<your-ha-host>/schichtplan-app/` (or click **Open standalone app** in the sidebar panel's **Settings** tab) and click the **Install** icon in the address bar or the in-app install button.
-- **iOS / iPadOS (Safari):** Open `https://<your-ha-host>/schichtplan-app/`, tap **Share → Add to Home Screen**.
-- **No double deployment:** `npm run build:ha` builds both the sidebar panel and the standalone PWA from the same bundle under `custom_components/schichtplan/frontend/dist/`.
+- **Installs cleanly alongside Home Assistant:** Because `schichtplan.vs-net.uk` has its own origin, **Windows (Edge / Chrome)**, **iOS / iPadOS (Safari)**, **macOS**, and **Android** install SchichtPlan as a completely separate fullscreen app even if Home Assistant is already installed as a PWA — no custom subdomain or reverse-proxy rule required.
+- **No manual CORS or access tokens:** All calendar/entity traffic runs over Home Assistant's native WebSocket (`/api/websocket`, which browsers do not restrict with CORS). Regular OAuth2 login (including 2FA/passkeys) exchanges and refreshes tokens through the integration's built-in `/schichtplan-app/oauth/token` endpoint with CORS pre-configured exclusively for the official PWA origins.
+- **One-click launch from Home Assistant:** Open **SchichtPlan → Connection** in the Home Assistant sidebar and click **Open in browser** (or copy/share the pre-filled `https://schichtplan.vs-net.uk/?ha=https%3A%2F%2F<your-ha-host>` link).
+- **Local fallback:** The same bundle is still served directly by Home Assistant at `https://<your-ha-host>/schichtplan-app/` if you prefer accessing it strictly on the same origin.
 
 ---
 

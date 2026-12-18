@@ -675,6 +675,214 @@ class SchichtPlanCalendarModelTests(unittest.TestCase):
         self.assertIn("skipWaiting", sw_text)
         self.assertIn("clientsClaim", sw_text)
 
+    def test_oauth_token_cors_proxy(self) -> None:
+        import asyncio
+        from types import SimpleNamespace
+
+        aiohttp_mod = types.ModuleType("aiohttp")
+        aiohttp_web = types.ModuleType("aiohttp.web")
+
+        class _FakeHTTPException(Exception):
+            def __init__(self, status: int = 400, headers=None) -> None:
+                super().__init__(f"HTTP {status}")
+                self.status = status
+                self.headers = dict(headers or {})
+
+        class _FakeResponse:
+            def __init__(
+                self, status: int = 200, text: str = "", body: bytes = b"", headers=None
+            ) -> None:
+                self.status = status
+                self.text = text
+                self.body = body
+                self.headers = dict(headers or {})
+
+        aiohttp_web.Response = _FakeResponse
+        aiohttp_web.HTTPException = _FakeHTTPException
+        aiohttp_web.Request = object
+        aiohttp_web.StreamResponse = object
+        aiohttp_web.HTTPFound = Exception
+        aiohttp_mod.web = aiohttp_web
+
+        ha_mod = types.ModuleType("homeassistant")
+        ha_components = types.ModuleType("homeassistant.components")
+        ha_frontend = types.ModuleType("homeassistant.components.frontend")
+        ha_panel_custom = types.ModuleType("homeassistant.components.panel_custom")
+        ha_http = types.ModuleType("homeassistant.components.http")
+        ha_core = types.ModuleType("homeassistant.core")
+
+        class _FakeView:
+            pass
+
+        class _FakeStaticPathConfig:
+            def __init__(self, url_path: str, path: str, cache_headers: bool = True) -> None:
+                self.url_path = url_path
+                self.path = path
+                self.cache_headers = cache_headers
+
+        ha_http.HomeAssistantView = _FakeView
+        ha_http.StaticPathConfig = _FakeStaticPathConfig
+        ha_core.HomeAssistant = object
+
+        saved_modules = {
+            name: sys.modules.get(name)
+            for name in (
+                "aiohttp",
+                "aiohttp.web",
+                "homeassistant",
+                "homeassistant.components",
+                "homeassistant.components.frontend",
+                "homeassistant.components.panel_custom",
+                "homeassistant.components.http",
+                "homeassistant.core",
+                "custom_components.schichtplan.panel",
+            )
+        }
+        try:
+            sys.modules["aiohttp"] = aiohttp_mod
+            sys.modules["aiohttp.web"] = aiohttp_web
+            sys.modules["homeassistant"] = ha_mod
+            sys.modules["homeassistant.components"] = ha_components
+            sys.modules["homeassistant.components.frontend"] = ha_frontend
+            sys.modules["homeassistant.components.panel_custom"] = ha_panel_custom
+            sys.modules["homeassistant.components.http"] = ha_http
+            sys.modules["homeassistant.core"] = ha_core
+
+            panel_spec = importlib.util.spec_from_file_location(
+                "custom_components.schichtplan.panel", COMP_DIR / "panel.py"
+            )
+            assert panel_spec and panel_spec.loader
+            panel_mod = importlib.util.module_from_spec(panel_spec)
+            sys.modules["custom_components.schichtplan.panel"] = panel_mod
+            panel_spec.loader.exec_module(panel_mod)
+        finally:
+            for name, prev in saved_modules.items():
+                if prev is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = prev
+
+        const_mod = sys.modules["custom_components.schichtplan.const"]
+        self.assertEqual(const_mod.PWA_OAUTH_TOKEN_PATH, "/schichtplan-app/oauth/token")
+        self.assertEqual(
+            panel_mod.SchichtPlanOAuthTokenView.url, "/schichtplan-app/oauth/token"
+        )
+        self.assertFalse(panel_mod.SchichtPlanOAuthTokenView.requires_auth)
+
+        calls: list[dict[str, str]] = []
+        mode = {"behavior": "ok"}
+
+        async def _fake_ha_token_handler(req):
+            calls.append(dict(await req.post()))
+            if mode["behavior"] == "http_exc":
+                raise _FakeHTTPException(status=400)
+            return _FakeResponse(status=200, text='{"access_token":"tok"}')
+
+        class _FakeRoute:
+            method = "POST"
+            handler = staticmethod(_fake_ha_token_handler)
+
+        class _FakeRouter:
+            def get(self, name: str):
+                return [_FakeRoute()] if name == "api:auth:token" else None
+
+            def resources(self):
+                return []
+
+        class _FakeRequest:
+            def __init__(self, origin: str | None, form: dict[str, str]) -> None:
+                self.headers = {"Origin": origin} if origin is not None else {}
+                self.scheme = "https"
+                self.host = "ha.example.com"
+                self.app = {"hass": SimpleNamespace(), "router": None}
+                self.app = SimpleNamespace(router=_FakeRouter())
+                self._form = form
+
+            async def post(self):
+                return self._form
+
+        view = panel_mod.SchichtPlanOAuthTokenView()
+
+        async def _run() -> None:
+            # OPTIONS allowed origins
+            for ok_origin in ("https://schichtplan.vs-net.uk", "https://vitals5.github.io"):
+                preflight = await view.options(_FakeRequest(ok_origin, {}))
+                self.assertEqual(preflight.status, 204)
+                self.assertEqual(preflight.headers["Access-Control-Allow-Origin"], ok_origin)
+                self.assertIn("Origin", preflight.headers["Vary"])
+
+            # OPTIONS forbidden origin
+            denied = await view.options(_FakeRequest("https://evil.example.com", {}))
+            self.assertEqual(denied.status, 403)
+
+            # POST client_id mismatch for official origin -> 403
+            mismatch = await view.post(
+                _FakeRequest(
+                    "https://schichtplan.vs-net.uk",
+                    {
+                        "grant_type": "authorization_code",
+                        "code": "abc",
+                        "client_id": "https://other.example.com/",
+                    },
+                )
+            )
+            self.assertEqual(mismatch.status, 403)
+            self.assertEqual(
+                mismatch.headers["Access-Control-Allow-Origin"],
+                "https://schichtplan.vs-net.uk",
+            )
+
+            # POST valid delegation to api:auth:token
+            ok_resp = await view.post(
+                _FakeRequest(
+                    "https://schichtplan.vs-net.uk",
+                    {
+                        "grant_type": "authorization_code",
+                        "code": "abc",
+                        "client_id": "https://schichtplan.vs-net.uk/",
+                    },
+                )
+            )
+            self.assertEqual(ok_resp.status, 200)
+            self.assertEqual(
+                ok_resp.headers["Access-Control-Allow-Origin"],
+                "https://schichtplan.vs-net.uk",
+            )
+            self.assertEqual(len(calls), 1)
+
+            # POST revoke allowed without client_id
+            rev_resp = await view.post(
+                _FakeRequest(
+                    "https://schichtplan.vs-net.uk",
+                    {"action": "revoke", "token": "ref-1"},
+                )
+            )
+            self.assertEqual(rev_resp.status, 200)
+            self.assertEqual(
+                rev_resp.headers["Access-Control-Allow-Origin"],
+                "https://schichtplan.vs-net.uk",
+            )
+
+            # POST HTTPException keeps CORS headers
+            mode["behavior"] = "http_exc"
+            with self.assertRaises(_FakeHTTPException) as ctx:
+                await view.post(
+                    _FakeRequest(
+                        "https://schichtplan.vs-net.uk",
+                        {
+                            "grant_type": "refresh_token",
+                            "refresh_token": "expired",
+                            "client_id": "https://schichtplan.vs-net.uk/",
+                        },
+                    )
+                )
+            self.assertEqual(
+                ctx.exception.headers["Access-Control-Allow-Origin"],
+                "https://schichtplan.vs-net.uk",
+            )
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

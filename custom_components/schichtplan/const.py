@@ -5,10 +5,15 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "schichtplan"
-VERSION: Final = "1.10.2"
+VERSION: Final = "1.11.0"
 
 STATIC_URL_PATH: Final = "/schichtplan_static"
 PWA_URL_PATH: Final = "/schichtplan-app"
+PWA_OAUTH_TOKEN_PATH: Final = f"{PWA_URL_PATH}/oauth/token"
+OFFICIAL_PWA_ORIGINS: Final[tuple[str, ...]] = (
+    "https://schichtplan.vs-net.uk",
+    "https://vitals5.github.io",
+)
 PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
 
 STORAGE_KEY: Final = "schichtplan.config"

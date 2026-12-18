@@ -28,13 +28,18 @@ import {
   clearStoredOAuthTokens,
   createAndStoreOAuthState,
   exchangeOAuthCode,
+  extractHaUrlParam,
   extractOAuthCallbackParams,
   getOAuthRedirectUri,
   getValidOAuthAccessToken,
+  isHostedPwaOrigin,
   isSameOriginHAPwa,
+  isValidHaOAuthUrl,
+  loadStoredOAuthTargetUrl,
   loadStoredOAuthTokens,
   revokeOAuthTokens,
-  verifyAndConsumeOAuthState,
+  saveStoredOAuthTargetUrl,
+  verifyAndConsumeOAuthStateWithContext,
 } from '../services/haOAuth'
 import {
   loadCachedEvents,
@@ -129,10 +134,14 @@ interface AppContextValue {
   connection: HAConnectionConfig
   isHAPanel: boolean
   isSameOriginPwa: boolean
+  isHostedPwa: boolean
+  isOAuthPwa: boolean
   isAndroidApp: boolean
   oauthStatus: OAuthStatus
   oauthError: string | null
-  startOAuthLogin: () => void
+  oauthTargetUrl: string
+  setOauthTargetUrl: (url: string) => void
+  startOAuthLogin: (targetUrlOverride?: string) => void
   logoutOAuth: () => Promise<void>
   haPanelNarrow: boolean
   theme: ThemePreference
@@ -377,8 +386,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const panelBridge = useMemo(() => getHAPanelBridge(), [])
   const isHAPanel = Boolean(panelBridge)
   const isSameOriginPwa = useMemo(() => !panelBridge && isSameOriginHAPwa(), [panelBridge])
+  const isHostedPwa = useMemo(() => !panelBridge && isHostedPwaOrigin(), [panelBridge])
+  const isOAuthPwa = isSameOriginPwa || isHostedPwa
   const isAndroidApp = useMemo(() => isStandaloneAndroidApp(), [])
 
+  const initialOAuthTargetUrl = useMemo(() => {
+    if (typeof window === 'undefined') return ''
+    if (isSameOriginPwa) return window.location.origin
+    if (!isHostedPwa) return ''
+    const fromParam = extractHaUrlParam(window.location.search)
+    if (fromParam) {
+      saveStoredOAuthTargetUrl(fromParam)
+      return fromParam
+    }
+    const storedTokenBase = loadStoredOAuthTokens()?.baseUrl
+    if (storedTokenBase) return storedTokenBase
+    return loadStoredOAuthTargetUrl()
+  }, [isHostedPwa, isSameOriginPwa])
+
+  const [oauthTargetUrl, setOauthTargetUrl] = useState<string>(initialOAuthTargetUrl)
   const [config, setConfig] = useState<AppConfig>(() => loadStoredAppConfig())
   const [connection, setConnection] = useState<HAConnectionConfig>(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
@@ -389,21 +415,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         accessToken: '',
       }
     }
-    if (isSameOriginPwa) {
+    if (isOAuthPwa) {
       return {
         mode: 'ha_oauth',
-        baseUrl: origin,
+        baseUrl: initialOAuthTargetUrl,
         accessToken: '',
       }
     }
     return loadStoredConnection()
   })
   const [oauthStatus, setOauthStatus] = useState<OAuthStatus>(() => {
-    if (!isSameOriginPwa) return 'idle'
+    if (!isOAuthPwa) return 'idle'
     if (typeof window === 'undefined') return 'unauthenticated'
     const params = extractOAuthCallbackParams(window.location.search)
     if (params.code || params.error) return 'authenticating'
-    return loadStoredOAuthTokens(window.location.origin) ? 'authenticated' : 'unauthenticated'
+    return initialOAuthTargetUrl && loadStoredOAuthTokens(initialOAuthTargetUrl)
+      ? 'authenticated'
+      : 'unauthenticated'
   })
   const [oauthError, setOauthError] = useState<string | null>(null)
   const oauthCallbackHandledRef = useRef(false)
@@ -456,7 +484,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [backendReady, setBackendReady] = useState<boolean>(
     () =>
       !panelBridge &&
-      !isSameOriginPwa &&
+      !isOAuthPwa &&
       !(connection.mode === 'ha' && connection.baseUrl.trim() && connection.accessToken.trim()),
   )
   const [systemDark, setSystemDark] = useState<boolean>(() => {
@@ -482,16 +510,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const [eventsByCalendar, setEventsByCalendar] = useState<Record<string, CalendarShiftEvent[]>>(
-    () => ((isHAConfigured || isSameOriginPwa) && !panelBridge ? {} : loadCachedEvents()),
+    () => ((isHAConfigured || isOAuthPwa) && !panelBridge ? {} : loadCachedEvents()),
   )
   const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() =>
-    (isHAConfigured || isSameOriginPwa) && !panelBridge ? [] : loadCachedOverlays(),
+    (isHAConfigured || isOAuthPwa) && !panelBridge ? [] : loadCachedOverlays(),
   )
   const [yearEventsByCalendar, setYearEventsByCalendar] = useState<
     Record<string, CalendarShiftEvent[]>
-  >(() => ((isHAConfigured || isSameOriginPwa) && !panelBridge ? {} : loadCachedEvents()))
+  >(() => ((isHAConfigured || isOAuthPwa) && !panelBridge ? {} : loadCachedEvents()))
   const [yearOverlayEvents, setYearOverlayEvents] = useState<OverlayEvent[]>(() =>
-    (isHAConfigured || isSameOriginPwa) && !panelBridge ? [] : loadCachedOverlays(),
+    (isHAConfigured || isOAuthPwa) && !panelBridge ? [] : loadCachedOverlays(),
   )
   const [yearStatsLoading, setYearStatsLoading] = useState<boolean>(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
@@ -653,18 +681,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const handleOAuthExpiredRef = useRef(handleOAuthExpired)
   handleOAuthExpiredRef.current = handleOAuthExpired
 
-  const startOAuthLogin = useCallback(() => {
-    if (typeof window === 'undefined') return
-    const state = createAndStoreOAuthState()
-    setOauthError(null)
-    window.location.assign(buildOAuthAuthorizeUrl(window.location.origin, state))
-  }, [])
+  const startOAuthLogin = useCallback(
+    (targetUrlOverride?: string) => {
+      if (typeof window === 'undefined') return
+      const target = isSameOriginPwa
+        ? normalizeBaseUrl(window.location.origin)
+        : normalizeBaseUrl(targetUrlOverride ?? oauthTargetUrl)
+      if (!isValidHaOAuthUrl(target)) {
+        setOauthError(t('pwa.invalidHaUrl'))
+        return
+      }
+      saveStoredOAuthTargetUrl(target)
+      setOauthTargetUrl(target)
+      const state = createAndStoreOAuthState(target)
+      setOauthError(null)
+      window.location.assign(
+        buildOAuthAuthorizeUrl(target, state, window.location.origin, window.location.pathname),
+      )
+    },
+    [isSameOriginPwa, oauthTargetUrl, t],
+  )
 
   const logoutOAuth = useCallback(async () => {
     const origin =
-      connection.baseUrl || (typeof window !== 'undefined' ? window.location.origin : '')
-    const tokens = loadStoredOAuthTokens(origin)
-    await revokeOAuthTokens({ tokens })
+      connection.baseUrl ||
+      oauthTargetUrl ||
+      (isSameOriginPwa && typeof window !== 'undefined' ? window.location.origin : '')
+    const tokens = origin ? loadStoredOAuthTokens(origin) : loadStoredOAuthTokens()
+    const clientOrigin = typeof window !== 'undefined' ? window.location.origin : undefined
+    await revokeOAuthTokens({ tokens, clientOrigin })
     haClientRef.current?.close()
     haClientRef.current = null
     haClientKeyRef.current = ''
@@ -681,38 +726,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSyncStatus('idle')
     setSyncError(null)
     addToast('info', t('pwa.signedOutToast'))
-  }, [addToast, connection.baseUrl, t])
+  }, [addToast, connection.baseUrl, isSameOriginPwa, oauthTargetUrl, t])
 
   useEffect(() => {
-    if (!isSameOriginPwa || typeof window === 'undefined') return
+    if (!isHostedPwa || typeof window === 'undefined') return
+    const params = extractOAuthCallbackParams(window.location.search)
+    if (params.code || params.error) return
+    const haParam = extractHaUrlParam(window.location.search)
+    if (!haParam) return
+    saveStoredOAuthTargetUrl(haParam)
+    setOauthTargetUrl(haParam)
+    const cleanUrl = getOAuthRedirectUri(window.location.origin, window.location.pathname)
+    window.history.replaceState({}, '', cleanUrl)
+  }, [isHostedPwa])
+
+  useEffect(() => {
+    if (!isOAuthPwa || typeof window === 'undefined') return
     if (oauthCallbackHandledRef.current) return
     const params = extractOAuthCallbackParams(window.location.search)
     if (!params.code && !params.error) return
     oauthCallbackHandledRef.current = true
-    const cleanUrl = getOAuthRedirectUri(window.location.origin)
+    const cleanUrl = getOAuthRedirectUri(window.location.origin, window.location.pathname)
     window.history.replaceState({}, '', cleanUrl)
 
     if (params.error) {
-      verifyAndConsumeOAuthState(params.state)
+      verifyAndConsumeOAuthStateWithContext(params.state)
       setOauthError(t('pwa.oauthDenied', { error: params.error }))
       setOauthStatus('unauthenticated')
       return
     }
 
-    if (!verifyAndConsumeOAuthState(params.state)) {
+    const verified = verifyAndConsumeOAuthStateWithContext(params.state)
+    if (!verified.valid) {
       setOauthError(t('pwa.oauthStateMismatch'))
       setOauthStatus('unauthenticated')
       return
     }
 
-    const origin = window.location.origin
+    const haBase = isSameOriginPwa
+      ? normalizeBaseUrl(window.location.origin)
+      : normalizeBaseUrl(verified.haBaseUrl || oauthTargetUrl || loadStoredOAuthTargetUrl())
+    if (!isValidHaOAuthUrl(haBase)) {
+      setOauthError(t('pwa.invalidHaUrl'))
+      setOauthStatus('unauthenticated')
+      return
+    }
+
     setOauthStatus('authenticating')
     setOauthError(null)
-    void exchangeOAuthCode({ origin, code: params.code! })
+    void exchangeOAuthCode({
+      origin: haBase,
+      code: params.code!,
+      clientOrigin: window.location.origin,
+    })
       .then(() => {
+        saveStoredOAuthTargetUrl(haBase)
+        setOauthTargetUrl(haBase)
         setConnection({
           mode: 'ha_oauth',
-          baseUrl: origin,
+          baseUrl: haBase,
           accessToken: '',
         })
         setOauthError(null)
@@ -725,7 +797,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
     // Run once per mount to avoid double-exchanging single-use OAuth codes in StrictMode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSameOriginPwa])
+  }, [isOAuthPwa])
 
   const getBackend = useCallback(
     (override?: HAConnectionConfig): CalendarBackend => {
@@ -746,8 +818,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const client = new HAClient({
           baseUrl: origin,
           accessToken: '',
+          preferWebSocket: true,
           getAccessToken: (forceRefresh) =>
-            getValidOAuthAccessToken({ origin, forceRefresh }),
+            getValidOAuthAccessToken({
+              origin,
+              forceRefresh,
+              clientOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+            }),
           onAuthExpired: () => handleOAuthExpiredRef.current(),
         })
         haClientRef.current = client
@@ -2382,9 +2459,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     connection,
     isHAPanel,
     isSameOriginPwa,
+    isHostedPwa,
+    isOAuthPwa,
     isAndroidApp,
     oauthStatus,
     oauthError,
+    oauthTargetUrl,
+    setOauthTargetUrl,
     startOAuthLogin,
     logoutOAuth,
     haPanelNarrow,

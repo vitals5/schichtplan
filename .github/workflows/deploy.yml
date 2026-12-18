@@ -38,6 +38,7 @@ jobs:
       - name: Build PWA for GitHub Pages
         env:
           VITE_BASE_PATH: ./
+          VITE_PWA_PATH: /
         run: npm run build
 
       - name: Upload Pages artifact

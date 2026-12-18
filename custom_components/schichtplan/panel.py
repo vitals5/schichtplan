@@ -14,7 +14,9 @@ from homeassistant.core import HomeAssistant
 from .const import (
     DEFAULT_SIDEBAR_TITLE,
     DOMAIN,
+    OFFICIAL_PWA_ORIGINS,
     PANEL_WEBCOMPONENT,
+    PWA_OAUTH_TOKEN_PATH,
     PWA_URL_PATH,
     STATIC_URL_PATH,
     VERSION,
@@ -144,6 +146,112 @@ class SchichtPlanPwaAssetView(HomeAssistantView):
         return await _serve_pwa_file(hass, self._dist_dir, target)
 
 
+def resolve_allowed_cors_origin(request: web.Request) -> str | None:
+    """Return allowed CORS origin, '' if no Origin header is present, or None if denied."""
+    raw = request.headers.get("Origin")
+    if not raw:
+        return ""
+    origin = raw.strip().rstrip("/")
+    if not origin:
+        return ""
+    if origin in OFFICIAL_PWA_ORIGINS:
+        return origin
+    scheme = getattr(request, "scheme", "")
+    host = getattr(request, "host", "")
+    if host and (origin == f"{scheme}://{host}" or origin == f"https://{host}"):
+        return origin
+    return None
+
+
+def _apply_cors_headers(headers: dict[str, str] | Any, origin: str) -> None:
+    if not origin:
+        return
+    headers["Access-Control-Allow-Origin"] = origin
+    existing_vary = headers.get("Vary", "")
+    vary_parts = [part.strip() for part in existing_vary.split(",") if part.strip()]
+    if "Origin" not in vary_parts:
+        vary_parts.append("Origin")
+        headers["Vary"] = ", ".join(vary_parts)
+
+
+def _find_ha_token_handler(app: Any) -> Any:
+    """Locate Home Assistant's native POST /auth/token route handler."""
+    router = getattr(app, "router", None)
+    if router is None:
+        return None
+    named = None
+    if hasattr(router, "get"):
+        named = router.get("api:auth:token")
+    if named is not None:
+        for route in named:
+            if getattr(route, "method", "").upper() == "POST":
+                return route.handler
+    if hasattr(router, "resources"):
+        for resource in router.resources():
+            if getattr(resource, "canonical", None) == "/auth/token":
+                for route in resource:
+                    if getattr(route, "method", "").upper() == "POST":
+                        return route.handler
+    return None
+
+
+class SchichtPlanOAuthTokenView(HomeAssistantView):
+    """Zero-config CORS proxy delegating OAuth2 token requests to HA's /auth/token."""
+
+    url = PWA_OAUTH_TOKEN_PATH
+    name = "schichtplan:pwa_oauth_token"
+    requires_auth = False
+
+    async def options(self, request: web.Request) -> web.Response:
+        origin = resolve_allowed_cors_origin(request)
+        if origin is None:
+            return web.Response(status=403, text="Origin not allowed")
+        headers: dict[str, str] = {
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Max-Age": "86400",
+        }
+        _apply_cors_headers(headers, origin)
+        return web.Response(status=204, headers=headers)
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        origin = resolve_allowed_cors_origin(request)
+        if origin is None:
+            return web.Response(status=403, text="Origin not allowed")
+
+        form = await request.post()
+        grant_type = str(form.get("grant_type") or "").strip()
+        action = str(form.get("action") or "").strip()
+        if grant_type not in ("authorization_code", "refresh_token") and action != "revoke":
+            resp = web.Response(status=400, text="Unsupported OAuth request")
+            _apply_cors_headers(resp.headers, origin)
+            return resp
+
+        if (
+            grant_type in ("authorization_code", "refresh_token")
+            and origin in OFFICIAL_PWA_ORIGINS
+        ):
+            client_id = str(form.get("client_id") or "").strip().rstrip("/")
+            if client_id != origin:
+                resp = web.Response(status=403, text="Invalid client_id for origin")
+                _apply_cors_headers(resp.headers, origin)
+                return resp
+
+        handler = _find_ha_token_handler(request.app)
+        if handler is None:
+            resp = web.Response(status=503, text="Home Assistant token endpoint unavailable")
+            _apply_cors_headers(resp.headers, origin)
+            return resp
+
+        try:
+            resp = await handler(request)
+        except web.HTTPException as exc:
+            _apply_cors_headers(exc.headers, origin)
+            raise
+        _apply_cors_headers(resp.headers, origin)
+        return resp
+
+
 async def async_register_schichtplan_panel(
     hass: HomeAssistant, sidebar_title: str = DEFAULT_SIDEBAR_TITLE
 ) -> None:
@@ -164,6 +272,7 @@ async def async_register_schichtplan_panel(
         hass.data[_STATIC_REGISTERED_KEY] = True
 
     if not hass.data.get(_PWA_VIEWS_REGISTERED_KEY):
+        hass.http.register_view(SchichtPlanOAuthTokenView())
         hass.http.register_view(SchichtPlanPwaRedirectView())
         hass.http.register_view(SchichtPlanPwaIndexView(dist_dir))
         hass.http.register_view(SchichtPlanPwaAssetView(dist_dir))
