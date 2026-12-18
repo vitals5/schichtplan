@@ -8,6 +8,7 @@ import type {
   HouseholdPerson,
   OverlayCalendarConfig,
   OverlayEvent,
+  OvertimeHandlingMode,
   PersonWorkConfig,
   ShiftProfile,
   ShiftProfileCategory,
@@ -63,6 +64,24 @@ export interface PeriodWorkStats {
   sickCalendarDays: number
 }
 
+export interface MonthlyWageSummary {
+  hourlyWage?: number
+  overtimeHandling: OvertimeHandlingMode
+  monthlyOvertimeHours: number
+  paidRegularHours: number
+  paidCompTimeHours: number
+  paidOvertimeHours: number
+  timeAccountOvertimeHours: number
+  unpaidOvertimeHours: number
+  billableHours: number
+  actualBillableHours: number
+  timeAccountDeltaHours: number
+  baseWage: number
+  overtimePayoutWage: number
+  projectedWage: number
+  actualEarnedWage: number
+}
+
 export interface WeekBreakdownRow {
   weekNumber: number
   startDate: string
@@ -113,6 +132,12 @@ export interface AnnualWorkSummary {
   yearPeriodStats: PeriodWorkStats
   overtimeCarryOverHours: number
   annualBalanceHours: number
+  overtimeHandling: OvertimeHandlingMode
+  paidOutOvertimeHours: number
+  unpaidOvertimeHours: number
+  annualBillableHours: number
+  annualProjectedWage?: number
+  annualOvertimePayoutWage?: number
 }
 
 export interface WorkStatsInput {
@@ -777,6 +802,95 @@ export function computeMonthWeeklyBreakdown(
   return rows
 }
 
+export function getOvertimeHandlingLabel(
+  mode: OvertimeHandlingMode,
+  short = false,
+): string {
+  if (mode === 'payout') {
+    return short ? 'Ausbezahlen' : 'Am Monatsende ausbezahlen'
+  }
+  if (mode === 'unpaid') {
+    return short ? 'Ohne Lohn' : 'Ohne Lohn / abgegolten'
+  }
+  return short ? 'Stundenkonto' : 'Auf Stundenkonto'
+}
+
+export function computeMonthlyWageSummary(
+  monthStats: PeriodWorkStats,
+  wc: PersonWorkConfig,
+): MonthlyWageSummary {
+  const overtimeHandling: OvertimeHandlingMode =
+    wc.overtimeHandling === 'payout' || wc.overtimeHandling === 'unpaid'
+      ? wc.overtimeHandling
+      : 'time_account'
+
+  const hourlyWage =
+    typeof wc.hourlyWage === 'number' &&
+    Number.isFinite(wc.hourlyWage) &&
+    wc.hourlyWage > 0
+      ? round2(wc.hourlyWage)
+      : undefined
+
+  const monthlyOvertimeHours = round2(
+    Math.max(0, monthStats.countedTotalHours - monthStats.targetHours),
+  )
+  const baseWorkedAndCredited = round2(
+    Math.min(monthStats.countedTotalHours, monthStats.targetHours),
+  )
+  const paidCompTimeHours =
+    overtimeHandling === 'time_account'
+      ? round2(
+          Math.min(
+            monthStats.compTimeHours,
+            Math.max(0, monthStats.targetHours - monthStats.countedTotalHours),
+          ),
+        )
+      : 0
+
+  const paidRegularHours = round2(baseWorkedAndCredited + paidCompTimeHours)
+  const paidOvertimeHours =
+    overtimeHandling === 'payout' ? monthlyOvertimeHours : 0
+  const timeAccountOvertimeHours =
+    overtimeHandling === 'time_account' ? monthlyOvertimeHours : 0
+  const unpaidOvertimeHours =
+    overtimeHandling === 'unpaid' ? monthlyOvertimeHours : 0
+
+  const billableHours = round2(paidRegularHours + paidOvertimeHours)
+  const actualBillableHours =
+    overtimeHandling === 'payout'
+      ? round2(monthStats.countedActualHours)
+      : round2(Math.min(monthStats.countedActualHours, monthStats.targetHours))
+
+  const timeAccountDeltaHours =
+    overtimeHandling === 'time_account'
+      ? monthStats.balanceHours
+      : round2(Math.min(0, monthStats.balanceHours))
+
+  const rate = hourlyWage ?? 0
+  const baseWage = round2(paidRegularHours * rate)
+  const overtimePayoutWage = round2(paidOvertimeHours * rate)
+  const projectedWage = round2(billableHours * rate)
+  const actualEarnedWage = round2(actualBillableHours * rate)
+
+  return {
+    ...(hourlyWage !== undefined ? { hourlyWage } : {}),
+    overtimeHandling,
+    monthlyOvertimeHours,
+    paidRegularHours,
+    paidCompTimeHours,
+    paidOvertimeHours,
+    timeAccountOvertimeHours,
+    unpaidOvertimeHours,
+    billableHours,
+    actualBillableHours,
+    timeAccountDeltaHours,
+    baseWage,
+    overtimePayoutWage,
+    projectedWage,
+    actualEarnedWage,
+  }
+}
+
 export function computeAnnualWorkSummary(
   input: WorkStatsInput & { year: number },
 ): AnnualWorkSummary {
@@ -796,6 +910,9 @@ export function computeAnnualWorkSummary(
 
   const monthSickWork = new Array<number>(12).fill(0)
   const monthSickCal = new Array<number>(12).fill(0)
+  const monthWorkdays = new Array<number>(12).fill(0)
+  const monthCountedTotal = new Array<number>(12).fill(0)
+  const monthCompTime = new Array<number>(12).fill(0)
 
   const resolvedByDate = new Map<string, DayResolved>()
 
@@ -814,8 +931,18 @@ export function computeAnnualWorkSummary(
     rawSickWorkDays += r.sickWorkDays
     rawSickCalendarDays += r.sickCalendarDays
 
+    const mIdx = parseYmd(d).month - 1
+    if (r.isWorkday) {
+      monthWorkdays[mIdx] += 1
+    }
+    monthCountedTotal[mIdx] +=
+      r.actualWorkHours +
+      r.plannedWorkHours +
+      r.actualCreditedAbsenceHours +
+      r.plannedCreditedAbsenceHours
+    monthCompTime[mIdx] += r.compTimeHours
+
     if (r.sickCalendarDays > 0 || r.sickWorkDays > 0) {
-      const mIdx = parseYmd(d).month - 1
       monthSickWork[mIdx] += r.sickWorkDays
       monthSickCal[mIdx] += r.sickCalendarDays
     }
@@ -924,6 +1051,62 @@ export function computeAnnualWorkSummary(
     periodKind: 'year',
   })
 
+  const overtimeHandling: OvertimeHandlingMode =
+    wc.overtimeHandling === 'payout' || wc.overtimeHandling === 'unpaid'
+      ? wc.overtimeHandling
+      : 'time_account'
+  const hourlyWage =
+    typeof wc.hourlyWage === 'number' &&
+    Number.isFinite(wc.hourlyWage) &&
+    wc.hourlyWage > 0
+      ? round2(wc.hourlyWage)
+      : undefined
+
+  let paidOutOvertimeHours = 0
+  let unpaidOvertimeHours = 0
+  let annualBillableHours = 0
+
+  for (let mIdx = 0; mIdx < 12; mIdx += 1) {
+    const mTarget =
+      wc.targetMode === 'monthly_fixed'
+        ? round2(wc.targetHoursPerMonth ?? 160)
+        : round2(monthWorkdays[mIdx] * ledger.dailyTargetHours)
+    const mTotal = round2(monthCountedTotal[mIdx])
+    const mComp = round2(monthCompTime[mIdx])
+    const mOvertime = round2(Math.max(0, mTotal - mTarget))
+    const mPaidComp =
+      overtimeHandling === 'time_account'
+        ? Math.min(mComp, Math.max(0, mTarget - mTotal))
+        : 0
+    const mBase = round2(Math.min(mTotal, mTarget) + mPaidComp)
+
+    if (overtimeHandling === 'payout') {
+      paidOutOvertimeHours += mOvertime
+      annualBillableHours += mBase + mOvertime
+    } else if (overtimeHandling === 'unpaid') {
+      unpaidOvertimeHours += mOvertime
+      annualBillableHours += mBase
+    } else {
+      annualBillableHours += mBase
+    }
+  }
+
+  paidOutOvertimeHours = round2(paidOutOvertimeHours)
+  unpaidOvertimeHours = round2(unpaidOvertimeHours)
+  annualBillableHours = round2(annualBillableHours)
+
+  const settledOvertime =
+    overtimeHandling === 'payout'
+      ? paidOutOvertimeHours
+      : overtimeHandling === 'unpaid'
+        ? unpaidOvertimeHours
+        : 0
+
+  const annualProjectedWage =
+    hourlyWage !== undefined ? round2(annualBillableHours * hourlyWage) : undefined
+  const annualOvertimePayoutWage =
+    hourlyWage !== undefined ? round2(paidOutOvertimeHours * hourlyWage) : undefined
+
   return {
     year: input.year,
     entitlement,
@@ -940,8 +1123,25 @@ export function computeAnnualWorkSummary(
     sickBlocks,
     yearPeriodStats,
     overtimeCarryOverHours,
-    annualBalanceHours: round2(yearPeriodStats.balanceHours + overtimeCarryOverHours),
+    annualBalanceHours: round2(
+      yearPeriodStats.balanceHours - settledOvertime + overtimeCarryOverHours,
+    ),
+    overtimeHandling,
+    paidOutOvertimeHours,
+    unpaidOvertimeHours,
+    annualBillableHours,
+    ...(annualProjectedWage !== undefined ? { annualProjectedWage } : {}),
+    ...(annualOvertimePayoutWage !== undefined ? { annualOvertimePayoutWage } : {}),
   }
+}
+
+export function formatCurrencyDe(amount: number): string {
+  const rounded = round2(amount)
+  const neg = rounded < 0
+  const abs = Math.abs(rounded)
+  const [intPart, decPart] = abs.toFixed(2).split('.')
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${neg ? '−' : ''}${grouped},${decPart} €`
 }
 
 export function formatHoursDe(hours: number): string {

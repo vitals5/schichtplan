@@ -86,6 +86,15 @@ export function normalizePersonWorkConfig(
     absenceCreditMode: raw.absenceCreditMode === 'none' ? 'none' : 'daily_target',
     nightShiftBoundaryMode:
       raw.nightShiftBoundaryMode === 'split_midnight' ? 'split_midnight' : 'start_day',
+    ...(typeof raw.hourlyWage === 'number' &&
+    Number.isFinite(raw.hourlyWage) &&
+    raw.hourlyWage > 0
+      ? { hourlyWage: Math.round(raw.hourlyWage * 100) / 100 }
+      : {}),
+    overtimeHandling:
+      raw.overtimeHandling === 'payout' || raw.overtimeHandling === 'unpaid'
+        ? raw.overtimeHandling
+        : 'time_account',
     yearAdjustments:
       raw.yearAdjustments && typeof raw.yearAdjustments === 'object'
         ? { ...raw.yearAdjustments }

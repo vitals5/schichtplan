@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Euro,
   Eye,
   EyeOff,
   Pencil,
@@ -22,10 +23,17 @@ import {
   PERSON_COLOR_SWATCHES,
 } from '../data/defaults'
 import { normalizePersonWorkConfig } from '../services/storage'
-import type { HouseholdPerson, OverlayCalendarConfig, PersonWorkConfig } from '../types'
+import type {
+  HouseholdPerson,
+  OverlayCalendarConfig,
+  OvertimeHandlingMode,
+  PersonWorkConfig,
+} from '../types'
 import {
+  formatCurrencyDe,
   formatDaysDe,
   formatHoursDe,
+  getOvertimeHandlingLabel,
   resolveAnnualVacationEntitlement,
   resolveDailyTargetHours,
   resolvePersonWorkConfig,
@@ -870,6 +878,91 @@ export function HouseholdView() {
                       </div>
                     </div>
 
+                    {/* Vergütung & Überstunden (optional) */}
+                    <div className="space-y-2.5 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
+                          <Euro className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>Vergütung &amp; Überstunden (optional)</span>
+                        </div>
+                        {typeof wc.hourlyWage === 'number' && wc.hourlyWage > 0 && (
+                          <span className="rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+                            {formatCurrencyDe(wc.hourlyWage)}/h ·{' '}
+                            {getOvertimeHandlingLabel(
+                              wc.overtimeHandling ?? 'time_account',
+                              true,
+                            )}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            Stundenlohn (€ / h, optional)
+                          </label>
+                          <NumberInput
+                            allowEmpty
+                            min={0}
+                            max={500}
+                            value={wc.hourlyWage}
+                            placeholder="z. B. 22,50"
+                            aria-label="Stundenlohn in Euro pro Stunde"
+                            onChange={(val) =>
+                              updateEditingWorkConfig({
+                                hourlyWage: val,
+                              })
+                            }
+                            className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
+                          />
+                          <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                            Leer lassen, wenn kein Monatslohn berechnet werden soll.
+                          </p>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            Überstunden am Monatsende
+                          </label>
+                          <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-1 sm:grid-cols-3 dark:border-[#2C3038] dark:bg-[#191B1F]">
+                            {(
+                              [
+                                { mode: 'time_account', label: 'Stundenkonto' },
+                                { mode: 'payout', label: 'Ausbezahlen' },
+                                { mode: 'unpaid', label: 'Ohne Lohn' },
+                              ] as Array<{ mode: OvertimeHandlingMode; label: string }>
+                            ).map((opt) => {
+                              const active =
+                                (wc.overtimeHandling ?? 'time_account') === opt.mode
+                              return (
+                                <button
+                                  key={opt.mode}
+                                  type="button"
+                                  onClick={() =>
+                                    updateEditingWorkConfig({ overtimeHandling: opt.mode })
+                                  }
+                                  className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                                    active
+                                      ? 'bg-[#2563EB] text-white'
+                                      : 'text-[#52525B] dark:text-[#A1A1AA]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              )
+                            })}
+                          </div>
+                          <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                            {(wc.overtimeHandling ?? 'time_account') === 'payout'
+                              ? 'Überstunden werden am Monatsende zusätzlich ausbezahlt und nicht dem Stundenkonto gutgeschrieben.'
+                              : (wc.overtimeHandling ?? 'time_account') === 'unpaid'
+                                ? 'Überstunden bleiben ohne Lohn und werden am Monatsende nicht auf das Stundenkonto übertragen.'
+                                : 'Überstunden kommen am Monatsende auf das Stundenkonto (Monatslohn bis Soll).'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Advanced rules & mid-year starting balances */}
                     <div className="border-t border-[#E5E4DF] pt-2 dark:border-[#2C3038]">
                       <button
@@ -1083,11 +1176,37 @@ export function HouseholdView() {
                           Präsenz: {person.personEntityId}
                         </div>
                       )}
-                      <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
-                        <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
-                        <span>
-                          {sollText} · {vacText}
-                        </span>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
+                          <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
+                          <span>
+                            {sollText} · {vacText}
+                          </span>
+                        </div>
+                        {typeof wc.hourlyWage === 'number' && wc.hourlyWage > 0 ? (
+                          <div className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+                            <Euro className="h-3 w-3" />
+                            <span>
+                              {formatCurrencyDe(wc.hourlyWage)}/h · ÜS:{' '}
+                              {getOvertimeHandlingLabel(
+                                wc.overtimeHandling ?? 'time_account',
+                                true,
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          (wc.overtimeHandling ?? 'time_account') !== 'time_account' && (
+                            <div className="inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
+                              <span>
+                                ÜS:{' '}
+                                {getOvertimeHandlingLabel(
+                                  wc.overtimeHandling ?? 'time_account',
+                                  true,
+                                )}
+                              </span>
+                            </div>
+                          )
+                        )}
                       </div>
                     </div>
                   </div>

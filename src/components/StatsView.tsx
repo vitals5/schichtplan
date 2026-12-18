@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Euro,
   HeartPulse,
   Palmtree,
   SlidersHorizontal,
@@ -21,13 +22,16 @@ import {
 } from '../utils/timezone'
 import {
   computeAnnualWorkSummary,
+  computeMonthlyWageSummary,
   computeMonthWeeklyBreakdown,
   computePeriodWorkStats,
+  formatCurrencyDe,
   formatDaysDe,
   formatHoursDe,
   formatSignedHoursDe,
   getIsoWeekRange,
   getMonthRange,
+  getOvertimeHandlingLabel,
   resolvePersonWorkConfig,
 } from '../utils/workStats'
 
@@ -303,6 +307,8 @@ export function StatsView() {
           year: statsYear,
         })
 
+        const monthlyWage = computeMonthlyWageSummary(monthStats, wc)
+
         const ent = annual.entitlement
         const vacDenom = Math.max(0.1, ent.totalDays)
         const vacTakenPct = Math.min(100, (annual.takenVacationDays / vacDenom) * 100)
@@ -490,6 +496,105 @@ export function StatsView() {
                   )
                 })}
               </div>
+
+              {/* Monthly wage forecast (when hourlyWage > 0) or overtime handling notice */}
+              {monthlyWage.hourlyWage !== undefined ? (
+                <div className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5 dark:border-emerald-500/30 dark:bg-emerald-500/[0.08]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Euro className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
+                        Voraussichtlicher Monatslohn ({formatGermanMonthYear(curYear, curMonth)})
+                      </span>
+                      <span className="rounded-md bg-[#FFFFFF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#52525B] tabular-nums dark:bg-[#191B1F] dark:text-[#A1A1AA]">
+                        {formatCurrencyDe(monthlyWage.hourlyWage)}/h
+                      </span>
+                    </div>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                      Überstunden: {getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true)}
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
+                      <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        Voraussichtlich (Monat)
+                      </div>
+                      <div className="font-mono text-base font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
+                        {formatCurrencyDe(monthlyWage.projectedWage)}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
+                        {formatHoursDe(monthlyWage.billableHours)} vergütet
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
+                      <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        Bisher verdient (Ist)
+                      </div>
+                      <div className="font-mono text-base font-bold tabular-nums">
+                        {formatCurrencyDe(monthlyWage.actualEarnedWage)}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
+                        {formatHoursDe(monthlyWage.actualBillableHours)} Ist
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
+                      <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        Überstunden ({formatHoursDe(monthlyWage.monthlyOvertimeHours)})
+                      </div>
+                      <div className="font-mono text-base font-bold tabular-nums">
+                        {monthlyWage.overtimeHandling === 'payout'
+                          ? `+${formatCurrencyDe(monthlyWage.overtimePayoutWage)}`
+                          : monthlyWage.overtimeHandling === 'time_account'
+                            ? formatSignedHoursDe(monthlyWage.timeAccountOvertimeHours)
+                            : '0,00 €'}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#71717A] dark:text-[#A1A1AA]">
+                        {monthlyWage.overtimeHandling === 'payout'
+                          ? 'Am Monatsende ausbezahlt'
+                          : monthlyWage.overtimeHandling === 'time_account'
+                            ? 'Auf Stundenkonto'
+                            : 'Ohne Lohn / abgegolten'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                    <span>
+                      Basis: {formatHoursDe(monthlyWage.paidRegularHours)} (
+                      {formatCurrencyDe(monthlyWage.baseWage)})
+                    </span>
+                    {monthlyWage.paidCompTimeHours > 0 && (
+                      <span>inkl. {formatHoursDe(monthlyWage.paidCompTimeHours)} ZA</span>
+                    )}
+                    {monthlyWage.overtimeHandling === 'payout' &&
+                      monthlyWage.paidOvertimeHours > 0 && (
+                        <span>
+                          Überstunden: +{formatHoursDe(monthlyWage.paidOvertimeHours)} (+
+                          {formatCurrencyDe(monthlyWage.overtimePayoutWage)})
+                        </span>
+                      )}
+                  </div>
+                </div>
+              ) : (
+                monthlyWage.overtimeHandling !== 'time_account' && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 px-3 py-2 text-xs text-[#52525B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#A1A1AA]">
+                    <span>
+                      Überstunden-Regel: {getOvertimeHandlingLabel(monthlyWage.overtimeHandling)}
+                    </span>
+                    {monthlyWage.monthlyOvertimeHours > 0 && (
+                      <span className="font-mono text-[11px] font-semibold tabular-nums">
+                        {formatHoursDe(monthlyWage.monthlyOvertimeHours)}{' '}
+                        {monthlyWage.overtimeHandling === 'payout'
+                          ? 'am Monatsende zur Auszahlung'
+                          : 'ohne Lohn (nicht im Stundenkonto)'}
+                      </span>
+                    )}
+                  </div>
+                )
+              )}
 
               {/* Weekly breakdown inside month */}
               <div className="mt-3 overflow-x-auto">
@@ -784,6 +889,9 @@ export function StatsView() {
                   {annual.yearPeriodStats.holidayDays > 0
                     ? ` · ${annual.yearPeriodStats.holidayDays} Feiertag(e) abgezogen`
                     : ''}
+                  {annual.overtimeHandling !== 'time_account'
+                    ? ` · ÜS: ${getOvertimeHandlingLabel(annual.overtimeHandling, true)}`
+                    : ''}
                 </span>
               </div>
 
@@ -837,6 +945,39 @@ export function StatsView() {
                   </div>
                 </div>
               </div>
+
+              {(annual.paidOutOvertimeHours > 0 ||
+                annual.unpaidOvertimeHours > 0 ||
+                annual.annualProjectedWage !== undefined) && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                  {annual.overtimeHandling === 'payout' &&
+                    annual.paidOutOvertimeHours > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono font-medium text-emerald-700 tabular-nums dark:text-emerald-300">
+                        Ausbezahlte Überstunden ({statsYear}):{' '}
+                        {formatHoursDe(annual.paidOutOvertimeHours)}
+                        {annual.annualOvertimePayoutWage !== undefined
+                          ? ` (${formatCurrencyDe(annual.annualOvertimePayoutWage)})`
+                          : ''}
+                      </span>
+                    )}
+                  {annual.overtimeHandling === 'unpaid' &&
+                    annual.unpaidOvertimeHours > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-zinc-500/12 px-2 py-0.5 font-mono font-medium text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
+                        Unbezahlte Überstunden ({statsYear}):{' '}
+                        {formatHoursDe(annual.unpaidOvertimeHours)}
+                      </span>
+                    )}
+                  {annual.annualProjectedWage !== undefined && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-mono font-semibold text-emerald-800 tabular-nums dark:text-emerald-200">
+                      <Euro className="h-3 w-3" />
+                      <span>
+                        Voraussichtlicher Jahreslohn ({statsYear}):{' '}
+                        {formatCurrencyDe(annual.annualProjectedWage)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </section>
         )

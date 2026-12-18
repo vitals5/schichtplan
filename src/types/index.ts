@@ -10,6 +10,7 @@ export type WorkTargetMode = 'weekly' | 'monthly_fixed'
 export type VacationUnit = 'days' | 'hours'
 export type AbsenceCreditMode = 'daily_target' | 'none'
 export type NightShiftBoundaryMode = 'start_day' | 'split_midnight'
+export type OvertimeHandlingMode = 'time_account' | 'payout' | 'unpaid'
 
 export interface PersonYearAdjustment {
   overtimeCarryOverHours?: number
@@ -33,6 +34,8 @@ export interface PersonWorkConfig {
   carryOverExpiryDate?: string // e.g. "03-31"
   absenceCreditMode: AbsenceCreditMode
   nightShiftBoundaryMode: NightShiftBoundaryMode
+  hourlyWage?: number // Optional hourly wage in EUR/h (> 0 enables wage display)
+  overtimeHandling?: OvertimeHandlingMode // Default: 'time_account'
   yearAdjustments?: Record<string, PersonYearAdjustment>
 }
 

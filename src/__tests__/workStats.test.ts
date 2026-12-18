@@ -3,6 +3,7 @@ import {
   createDefaultPersonWorkConfig,
   DEFAULT_PROFILES,
 } from '../data/defaults'
+import { normalizePersonWorkConfig } from '../services/storage'
 import type {
   CalendarShiftEvent,
   HouseholdPerson,
@@ -14,11 +15,14 @@ import { buildEventTimestamps } from '../utils/timezone'
 import {
   computeAnnualWorkSummary,
   computeEventNetHours,
+  computeMonthlyWageSummary,
   computeMonthWeeklyBreakdown,
   computePeriodWorkStats,
+  formatCurrencyDe,
   formatDaysDe,
   formatHoursDe,
   formatSignedHoursDe,
+  getOvertimeHandlingLabel,
   resolveAnnualVacationEntitlement,
 } from '../utils/workStats'
 
@@ -530,7 +534,7 @@ describe('workStats engine', () => {
     expect(rows[0].weekNumber).toBe(49)
   })
 
-  it('formats German hours, signed hours, and days cleanly', () => {
+  it('formats German hours, signed hours, days, and EUR currency cleanly', () => {
     expect(formatHoursDe(168)).toBe('168,0 h')
     expect(formatHoursDe(38.75)).toBe('38,75 h')
     expect(formatSignedHoursDe(4.5)).toBe('+4,5 h')
@@ -539,5 +543,258 @@ describe('workStats engine', () => {
     expect(formatDaysDe(1)).toBe('1 Tag')
     expect(formatDaysDe(12.5)).toBe('12,5 Tage')
     expect(formatDaysDe(12.5, true)).toBe('12,5 T')
+    expect(formatCurrencyDe(0)).toBe('0,00 €')
+    expect(formatCurrencyDe(2840.5)).toBe('2.840,50 €')
+    expect(formatCurrencyDe(-12.3)).toBe('−12,30 €')
+    expect(formatCurrencyDe(12345.67)).toBe('12.345,67 €')
+    expect(getOvertimeHandlingLabel('time_account')).toBe('Auf Stundenkonto')
+    expect(getOvertimeHandlingLabel('payout', true)).toBe('Ausbezahlen')
+    expect(getOvertimeHandlingLabel('unpaid', true)).toBe('Ohne Lohn')
+  })
+
+  it('computes monthly wage and overtime handling across time_account, payout, and unpaid modes', () => {
+    const baseMonthStats = {
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      actualWorkHours: 130,
+      plannedWorkHours: 42,
+      totalWorkHours: 172,
+      actualWorkDays: 16,
+      plannedWorkDays: 5,
+      totalWorkDays: 21,
+      actualCreditedAbsenceHours: 0,
+      plannedCreditedAbsenceHours: 0,
+      creditedAbsenceHours: 0,
+      compTimeHours: 0,
+      countedActualHours: 130,
+      countedPlannedHours: 42,
+      countedTotalHours: 172,
+      targetHours: 160,
+      targetDays: 20,
+      balanceHours: 12,
+      actualVsTargetHours: -30,
+      holidayDays: 0,
+      vacationDays: 0,
+      vacationHours: 0,
+      sickWorkDays: 0,
+      sickCalendarDays: 0,
+    }
+
+    // 1. Over-target month in 'time_account'
+    const timeAcc = computeMonthlyWageSummary(
+      baseMonthStats,
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'time_account' }),
+    )
+    expect(timeAcc.projectedWage).toBe(3600)
+    expect(timeAcc.baseWage).toBe(3600)
+    expect(timeAcc.overtimePayoutWage).toBe(0)
+    expect(timeAcc.timeAccountOvertimeHours).toBe(12)
+    expect(timeAcc.paidOvertimeHours).toBe(0)
+    expect(timeAcc.timeAccountDeltaHours).toBe(12)
+    expect(timeAcc.actualEarnedWage).toBe(2925)
+
+    // 2. Over-target month in 'payout'
+    const payout = computeMonthlyWageSummary(
+      baseMonthStats,
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'payout' }),
+    )
+    expect(payout.projectedWage).toBe(3870)
+    expect(payout.baseWage).toBe(3600)
+    expect(payout.overtimePayoutWage).toBe(270)
+    expect(payout.paidOvertimeHours).toBe(12)
+    expect(payout.timeAccountOvertimeHours).toBe(0)
+    expect(payout.timeAccountDeltaHours).toBe(0)
+    expect(payout.actualEarnedWage).toBe(2925)
+
+    // Verify actualEarnedWage is uncapped in payout vs capped in time_account/unpaid
+    const highActualStats = {
+      ...baseMonthStats,
+      countedActualHours: 172,
+      countedPlannedHours: 0,
+    }
+    expect(
+      computeMonthlyWageSummary(
+        highActualStats,
+        createDefaultPersonWorkConfig({ hourlyWage: 20, overtimeHandling: 'payout' }),
+      ).actualEarnedWage,
+    ).toBe(3440)
+    expect(
+      computeMonthlyWageSummary(
+        highActualStats,
+        createDefaultPersonWorkConfig({ hourlyWage: 20, overtimeHandling: 'time_account' }),
+      ).actualEarnedWage,
+    ).toBe(3200)
+    expect(
+      computeMonthlyWageSummary(
+        highActualStats,
+        createDefaultPersonWorkConfig({ hourlyWage: 20, overtimeHandling: 'unpaid' }),
+      ).actualEarnedWage,
+    ).toBe(3200)
+
+    // 3. Over-target month in 'unpaid'
+    const unpaid = computeMonthlyWageSummary(
+      baseMonthStats,
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'unpaid' }),
+    )
+    expect(unpaid.projectedWage).toBe(3600)
+    expect(unpaid.unpaidOvertimeHours).toBe(12)
+    expect(unpaid.paidOvertimeHours).toBe(0)
+    expect(unpaid.timeAccountDeltaHours).toBe(0)
+
+    // 4. Under-target month + comp_time credit
+    const underStats = {
+      ...baseMonthStats,
+      countedActualHours: 120,
+      countedPlannedHours: 0,
+      countedTotalHours: 120,
+      compTimeHours: 8,
+      balanceHours: -40,
+    }
+    const underTimeAcc = computeMonthlyWageSummary(
+      underStats,
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'time_account' }),
+    )
+    expect(underTimeAcc.paidCompTimeHours).toBe(8)
+    expect(underTimeAcc.paidRegularHours).toBe(128)
+    expect(underTimeAcc.projectedWage).toBe(2880)
+    expect(underTimeAcc.timeAccountDeltaHours).toBe(-40)
+
+    const underNoComp = computeMonthlyWageSummary(
+      { ...underStats, compTimeHours: 0 },
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'payout' }),
+    )
+    expect(underNoComp.projectedWage).toBe(2700)
+    expect(underNoComp.timeAccountDeltaHours).toBe(-40)
+
+    const underUnpaid = computeMonthlyWageSummary(
+      { ...underStats, compTimeHours: 0 },
+      createDefaultPersonWorkConfig({ hourlyWage: 22.5, overtimeHandling: 'unpaid' }),
+    )
+    expect(underUnpaid.projectedWage).toBe(2700)
+    expect(underUnpaid.timeAccountDeltaHours).toBe(-40)
+
+    // 5. Unset or zero hourlyWage
+    const noWage = computeMonthlyWageSummary(
+      baseMonthStats,
+      createDefaultPersonWorkConfig({ hourlyWage: 0, overtimeHandling: 'payout' }),
+    )
+    expect(noWage.hourlyWage).toBeUndefined()
+    expect(noWage.projectedWage).toBe(0)
+    expect(noWage.actualEarnedWage).toBe(0)
+    expect(noWage.paidOvertimeHours).toBe(12)
+  })
+
+  it('settles monthly overtime in computeAnnualWorkSummary for payout and unpaid modes', () => {
+    // Use monthly_fixed 160h so a single month with 176h (22x 8h shifts) creates +16h monthly overtime
+    const events: CalendarShiftEvent[] = []
+    // Work all 22 Mon-Fri workdays in December 2026 except Dec 25? Wait: Dec 2026 has 23 weekdays (1..31, 23 weekdays).
+    // Schedule 22 shifts x 8h = 176h in Dec 2026 against targetHoursPerMonth=160h -> +16h monthly overtime.
+    for (let day = 1; day <= 30; day += 1) {
+      const dd = String(day).padStart(2, '0')
+      const dateStr = `2026-12-${dd}`
+      const dow = new Date(Date.UTC(2026, 11, day)).getUTCDay()
+      if (dow !== 0 && dow !== 6) {
+        events.push(makeShiftEvent({ profile: early, startDate: dateStr }))
+      }
+    }
+
+    const common = {
+      events,
+      profiles: DEFAULT_PROFILES,
+      timeZone: TZ,
+      nowMs: Date.parse('2026-12-31T23:59:00+01:00'),
+      todayStr: '2026-12-31',
+      year: 2026,
+    }
+
+    // Annual monthly_fixed target = 160 * 12 = 1920h; total worked = 176h -> baseline year balance = -1744h.
+    // December alone has 176h - 160h = +16h monthly overtime.
+    const baseCfg = {
+      targetMode: 'monthly_fixed' as const,
+      targetHoursPerMonth: 160,
+      targetDaysPerMonth: 20,
+      hourlyWage: 25,
+    }
+
+    const timeAccAnnual = computeAnnualWorkSummary({
+      ...common,
+      person: makePerson({
+        workConfig: createDefaultPersonWorkConfig({
+          ...baseCfg,
+          overtimeHandling: 'time_account',
+        }),
+      }),
+    })
+    expect(timeAccAnnual.paidOutOvertimeHours).toBe(0)
+    expect(timeAccAnnual.unpaidOvertimeHours).toBe(0)
+    expect(timeAccAnnual.annualBalanceHours).toBe(-1744)
+    expect(timeAccAnnual.annualBillableHours).toBe(160)
+    expect(timeAccAnnual.annualProjectedWage).toBe(4000)
+
+    const payoutAnnual = computeAnnualWorkSummary({
+      ...common,
+      person: makePerson({
+        workConfig: createDefaultPersonWorkConfig({
+          ...baseCfg,
+          overtimeHandling: 'payout',
+        }),
+      }),
+    })
+    expect(payoutAnnual.paidOutOvertimeHours).toBe(16)
+    expect(payoutAnnual.unpaidOvertimeHours).toBe(0)
+    expect(payoutAnnual.annualBalanceHours).toBe(-1760)
+    expect(payoutAnnual.annualBillableHours).toBe(176)
+    expect(payoutAnnual.annualProjectedWage).toBe(4400)
+    expect(payoutAnnual.annualOvertimePayoutWage).toBe(400)
+
+    const unpaidAnnual = computeAnnualWorkSummary({
+      ...common,
+      person: makePerson({
+        workConfig: createDefaultPersonWorkConfig({
+          ...baseCfg,
+          overtimeHandling: 'unpaid',
+        }),
+      }),
+    })
+    expect(unpaidAnnual.paidOutOvertimeHours).toBe(0)
+    expect(unpaidAnnual.unpaidOvertimeHours).toBe(16)
+    expect(unpaidAnnual.annualBalanceHours).toBe(-1760)
+    expect(unpaidAnnual.annualBillableHours).toBe(160)
+    expect(unpaidAnnual.annualProjectedWage).toBe(4000)
+    expect(unpaidAnnual.annualOvertimePayoutWage).toBe(0)
+  })
+
+  it('normalizes hourlyWage and overtimeHandling safely in normalizePersonWorkConfig', () => {
+    const valid = normalizePersonWorkConfig({
+      hourlyWage: 22.546,
+      overtimeHandling: 'payout',
+    })
+    expect(valid.hourlyWage).toBe(22.55)
+    expect(valid.overtimeHandling).toBe('payout')
+
+    const unpaidCfg = normalizePersonWorkConfig({
+      hourlyWage: 18,
+      overtimeHandling: 'unpaid',
+    })
+    expect(unpaidCfg.hourlyWage).toBe(18)
+    expect(unpaidCfg.overtimeHandling).toBe('unpaid')
+
+    const cleanedZero = normalizePersonWorkConfig({
+      hourlyWage: 0,
+      overtimeHandling: 'invalid' as never,
+    })
+    expect(cleanedZero.hourlyWage).toBeUndefined()
+    expect(cleanedZero.overtimeHandling).toBe('time_account')
+
+    const cleanedNeg = normalizePersonWorkConfig({
+      hourlyWage: -5,
+    })
+    expect(cleanedNeg.hourlyWage).toBeUndefined()
+    expect(cleanedNeg.overtimeHandling).toBe('time_account')
+
+    const cleanedNaN = normalizePersonWorkConfig({
+      hourlyWage: Number.NaN,
+    })
+    expect(cleanedNaN.hourlyWage).toBeUndefined()
   })
 })

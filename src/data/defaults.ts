@@ -26,15 +26,21 @@ export const DEFAULT_PERSON_WORK_CONFIG: PersonWorkConfig = {
   vacationCarryOverByYear: {},
   absenceCreditMode: 'daily_target',
   nightShiftBoundaryMode: 'start_day',
+  overtimeHandling: 'time_account',
   yearAdjustments: {},
 }
 
 export function createDefaultPersonWorkConfig(
   overrides?: Partial<PersonWorkConfig>,
 ): PersonWorkConfig {
+  const overtimeHandling =
+    overrides?.overtimeHandling === 'payout' || overrides?.overtimeHandling === 'unpaid'
+      ? overrides.overtimeHandling
+      : DEFAULT_PERSON_WORK_CONFIG.overtimeHandling
   return {
     ...DEFAULT_PERSON_WORK_CONFIG,
     ...(overrides ?? {}),
+    overtimeHandling,
     workdaysOfWeek: [
       ...(overrides?.workdaysOfWeek ?? DEFAULT_PERSON_WORK_CONFIG.workdaysOfWeek),
     ],

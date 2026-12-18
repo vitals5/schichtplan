@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ArrowRight, Clock, HeartPulse, Palmtree } from 'lucide-react'
+import { ArrowRight, Clock, Euro, HeartPulse, Palmtree } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import {
   formatGermanMonthYear,
@@ -9,12 +9,15 @@ import {
 } from '../utils/timezone'
 import {
   computeAnnualWorkSummary,
+  computeMonthlyWageSummary,
   computePeriodWorkStats,
+  formatCurrencyDe,
   formatDaysDe,
   formatHoursDe,
   formatSignedHoursDe,
   getIsoWeekRange,
   getMonthRange,
+  getOvertimeHandlingLabel,
   resolvePersonWorkConfig,
 } from '../utils/workStats'
 
@@ -97,6 +100,26 @@ export function WorkSummaryBar() {
           endDate: periodInfo.endDate,
           periodKind: periodInfo.periodKind,
         })
+
+        const { year: curYear, month: curMonth } = parseYmd(currentDate)
+        const monthRangeForWage = getMonthRange(curYear, curMonth)
+        const monthStatsForWage =
+          periodInfo.periodKind === 'month'
+            ? periodStats
+            : computePeriodWorkStats({
+                person,
+                events: effectiveEvents,
+                profiles: config.profiles,
+                overlayEvents: effectiveOverlays,
+                overlayConfigs: config.overlays,
+                timeZone: config.timeZone,
+                nowMs,
+                todayStr: today,
+                startDate: monthRangeForWage.startDate,
+                endDate: monthRangeForWage.endDate,
+                periodKind: 'month',
+              })
+        const monthlyWage = computeMonthlyWageSummary(monthStatsForWage, wc)
 
         const annualSummary = computeAnnualWorkSummary({
           person,
@@ -227,6 +250,15 @@ export function WorkSummaryBar() {
                   Krank ({statsYear}): {formatDaysDe(annualSummary.sickWorkDays, true)}
                 </span>
               </span>
+              {monthlyWage.hourlyWage !== undefined && (
+                <span
+                  title={`${formatCurrencyDe(monthlyWage.hourlyWage)}/h · ${formatHoursDe(monthlyWage.billableHours)} vergütet · ÜS: ${getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true)}`}
+                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-300"
+                >
+                  <Euro className="h-3 w-3" />
+                  <span>Monatslohn: ~{formatCurrencyDe(monthlyWage.projectedWage)}</span>
+                </span>
+              )}
             </div>
           </div>
         )
