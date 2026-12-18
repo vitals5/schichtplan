@@ -18,7 +18,6 @@ import { HAClient, normalizeBaseUrl } from '../services/haClient'
 import { HAPanelBackend } from '../services/haPanelBackend'
 import { getHAPanelBridge } from '../services/haPanelBridge'
 import {
-  downloadConfigBackup,
   loadCachedEvents,
   loadCachedOverlays,
   loadStoredAppConfig,
@@ -37,7 +36,6 @@ import type {
   HAConnectionConfig,
   HAConnectionTestResult,
   HADiscoveredEntity,
-  HeatingAutomationConfig,
   HouseholdPerson,
   OverlayCalendarConfig,
   OverlayEvent,
@@ -114,7 +112,6 @@ interface AppContextValue {
   lastSyncedAt: string | null
   discoveredCalendars: HADiscoveredEntity[]
   discoveredPersons: HADiscoveredEntity[]
-  discoveredClimates: HADiscoveredEntity[]
   realPersonStates: Record<string, string>
   haLiveSensors: Stage2HASensorStates | null
   stage2Snapshot: Stage2PresenceSnapshot
@@ -163,7 +160,7 @@ interface AppContextValue {
     onProgress?: (done: number, total: number) => void,
   ) => Promise<void>
 
-  // Config CRUD & Sync
+  // Config CRUD & Settings
   upsertProfile: (profile: ShiftProfile) => void
   deleteProfile: (profileId: string) => void
   upsertPerson: (person: HouseholdPerson) => void
@@ -172,13 +169,8 @@ interface AppContextValue {
   deleteOverlay: (entityId: string) => void
   upsertRotationPattern: (pattern: RotationPattern) => void
   deleteRotationPattern: (patternId: string) => void
-  updateAppSettings: (patch: Partial<Pick<AppConfig, 'timeZone' | 'configSyncEntityId'>>) => void
-  updateHeatingConfig: (patch: Partial<HeatingAutomationConfig>) => void
+  updateAppSettings: (patch: Partial<Pick<AppConfig, 'timeZone'>>) => void
   toggleDemoPersonState: (entityId: string, nextState?: 'home' | 'not_home') => void
-  exportBackupJson: () => void
-  importBackupConfig: (imported: AppConfig) => void
-  pushConfigToHA: () => Promise<void>
-  pullConfigFromHA: () => Promise<void>
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -394,7 +386,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
   const [discoveredCalendars, setDiscoveredCalendars] = useState<HADiscoveredEntity[]>([])
   const [discoveredPersons, setDiscoveredPersons] = useState<HADiscoveredEntity[]>([])
-  const [discoveredClimates, setDiscoveredClimates] = useState<HADiscoveredEntity[]>([])
   const [realPersonStates, setRealPersonStates] = useState<Record<string, string>>({})
   const [haLiveSensors, setHaLiveSensors] = useState<Stage2HASensorStates | null>(null)
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now())
@@ -610,9 +601,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .filter((id): id is string => Boolean(id))
         const liveStage2 = await backend.fetchLiveStage2States(personEntityIds)
         setRealPersonStates(liveStage2.personStates)
-        if (liveStage2.climates.length > 0) {
-          setDiscoveredClimates(liveStage2.climates)
-        }
         setHaLiveSensors(liveStage2.haSensors)
       } catch {
         // Optional Stage-2 sensor lookup failure must not block planner sync
@@ -652,7 +640,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         setDiscoveredCalendars(res.calendars)
         setDiscoveredPersons(res.persons)
-        setDiscoveredClimates(res.climates)
       }
       return res
     },
@@ -1680,21 +1667,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const updateAppSettings = useCallback(
-    (patch: Partial<Pick<AppConfig, 'timeZone' | 'configSyncEntityId'>>) => {
+    (patch: Partial<Pick<AppConfig, 'timeZone'>>) => {
       setConfig((prev) => ({ ...prev, ...patch }))
     },
     [],
   )
-
-  const updateHeatingConfig = useCallback((patch: Partial<HeatingAutomationConfig>) => {
-    setConfig((prev) => ({
-      ...prev,
-      heating: {
-        ...(prev.heating ?? DEFAULT_HEATING_CONFIG),
-        ...patch,
-      },
-    }))
-  }, [])
 
   const toggleDemoPersonState = useCallback(
     (entityId: string, nextState?: 'home' | 'not_home') => {
@@ -1730,69 +1707,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ],
   )
 
-  const exportBackupJson = useCallback(() => {
-    downloadConfigBackup(config)
-    addToast('success', 'JSON-Backup heruntergeladen (ohne Access Token).')
-  }, [addToast, config])
-
-  const importBackupConfig = useCallback(
-    (imported: AppConfig) => {
-      setConfig(imported)
-      addToast('success', 'Konfiguration aus JSON-Backup übernommen.')
-    },
-    [addToast],
-  )
-
-  const pushConfigToHA = useCallback(async () => {
-    const targetEntity = resolveConfigSyncEntityId(config, discoveredCalendars)
-    const backend = getBackend()
-    setSyncStatus('syncing')
-    try {
-      const syncedAt = new Date().toISOString()
-      const nextCfg: AppConfig = {
-        ...config,
-        ...(targetEntity ? { configSyncEntityId: targetEntity } : {}),
-        lastConfigSyncedAt: syncedAt,
-      }
-      await backend.saveRemoteConfig(targetEntity, nextCfg)
-      lastSavedRemoteJsonRef.current = serializeComparableConfig(nextCfg)
-      lastSyncAtMsRef.current = Date.now()
-      setLastSyncedAt(syncedAt)
-      setConfig(nextCfg)
-      setSyncStatus('synced')
-      addToast('success', 'Konfiguration in Home Assistant gespeichert.')
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Config-Sync fehlgeschlagen'
-      setSyncStatus('error')
-      addToast('error', msg)
-    }
-  }, [addToast, config, discoveredCalendars, getBackend])
-
-  const pullConfigFromHA = useCallback(async () => {
-    const targetEntity = resolveConfigSyncEntityId(config, discoveredCalendars)
-    const backend = getBackend()
-    setSyncStatus('syncing')
-    try {
-      const remote = await backend.loadRemoteConfig(targetEntity)
-      if (!remote) {
-        setSyncStatus('synced')
-        addToast('info', 'Keine gespeicherte Konfiguration in Home Assistant gefunden.')
-        return
-      }
-      const normalized = normalizeAppConfig(remote)
-      lastSavedRemoteJsonRef.current = serializeComparableConfig(normalized)
-      lastSyncAtMsRef.current = Date.now()
-      setLastSyncedAt(new Date().toISOString())
-      setConfig(normalized)
-      setSyncStatus('synced')
-      addToast('success', 'Konfiguration aus Home Assistant geladen.')
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Laden aus HA fehlgeschlagen'
-      setSyncStatus('error')
-      addToast('error', msg)
-    }
-  }, [addToast, config, discoveredCalendars, getBackend])
-
   const value: AppContextValue = {
     config,
     connection,
@@ -1814,7 +1728,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lastSyncedAt,
     discoveredCalendars,
     discoveredPersons,
-    discoveredClimates,
     realPersonStates,
     haLiveSensors,
     stage2Snapshot,
@@ -1855,12 +1768,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     upsertRotationPattern,
     deleteRotationPattern,
     updateAppSettings,
-    updateHeatingConfig,
     toggleDemoPersonState,
-    exportBackupJson,
-    importBackupConfig,
-    pushConfigToHA,
-    pullConfigFromHA,
   }
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

@@ -23,7 +23,7 @@ export function StampDock() {
     <div
       role="region"
       aria-label="Stempel-Modus Werkzeugleiste"
-      className="fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-[#D4D2CB] bg-[#FFFFFF]/96 p-3 shadow-xl backdrop-blur-md md:sticky md:inset-x-auto md:top-16 md:bottom-auto md:z-20 dark:border-[#3B404B] dark:bg-[#191B1F]/96"
+      className="fixed inset-x-2 bottom-[calc(4.25rem+max(0.5rem,env(safe-area-inset-bottom)))] z-40 rounded-2xl border border-[#D4D2CB] bg-[#FFFFFF]/96 p-3 shadow-xl backdrop-blur-md md:sticky md:inset-x-auto md:top-16 md:bottom-auto md:z-20 dark:border-[#3B404B] dark:bg-[#191B1F]/96"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
         <div className="flex flex-wrap items-center gap-2">

@@ -211,7 +211,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5"
+          className="fixed right-3 bottom-[calc(4.75rem+max(0.5rem,env(safe-area-inset-bottom)))] z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5"
         >
           {toasts.map((toast) => (
             <div
@@ -241,7 +241,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E4DF] bg-[#FFFFFF]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden dark:border-[#2C3038] dark:bg-[#191B1F]/95"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E4DF] bg-[#FFFFFF]/95 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden dark:border-[#2C3038] dark:bg-[#191B1F]/95"
       >
         <div className="grid grid-cols-5">
           {NAV_ITEMS.map((item) => {
@@ -252,7 +252,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-medium transition sm:text-[11px] ${
+                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition sm:text-[11px] ${
                   active
                     ? 'text-[#2563EB] dark:text-[#60A5FA]'
                     : 'text-[#71717A] dark:text-[#A1A1AA]'

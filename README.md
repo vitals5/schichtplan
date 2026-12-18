@@ -98,8 +98,6 @@ http:
     - https://vitals5.github.io
 ```
 
-*(Für Installationen ohne Custom Integration liegt unter [`homeassistant/packages/schichtplan_presence.yaml`](homeassistant/packages/schichtplan_presence.yaml) zusätzlich weiterhin eine manuelle YAML-Package-Referenz bereit.)*
-
 ---
 
 ## Lokale Entwicklung & Build

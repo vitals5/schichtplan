@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Copy,
-  Download,
   Eye,
   EyeOff,
   Monitor,
@@ -13,11 +13,9 @@ import {
   RotateCcw,
   ShieldCheck,
   Sun,
-  Upload,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { isMixedContentBlocked } from '../services/haClient'
-import { parseImportedConfigJson } from '../services/storage'
 import type { HAConnectionTestResult, ThemePreference } from '../types'
 
 export function SettingsView() {
@@ -27,6 +25,7 @@ export function SettingsView() {
     isHAPanel,
     haLiveSensors,
     syncStatus,
+    syncError,
     lastSyncedAt,
     theme,
     setTheme,
@@ -37,8 +36,6 @@ export function SettingsView() {
     discoveredPersons,
     forceRefreshHASensors,
     resetDemoData,
-    exportBackupJson,
-    importBackupConfig,
     updateAppSettings,
     addToast,
   } = useApp()
@@ -49,8 +46,6 @@ export function SettingsView() {
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<HAConnectionTestResult | null>(null)
   const [syncingNow, setSyncingNow] = useState(false)
-  const [refreshingSensors, setRefreshingSensors] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setDraftUrl(connection.baseUrl)
@@ -61,8 +56,10 @@ export function SettingsView() {
     typeof window !== 'undefined' ? window.location.origin : 'https://vitals5.github.io'
 
   const corsYamlSnippet = `http:\n  cors_allowed_origins:\n    - ${currentOrigin}`
-
   const mixedContentWarning = isMixedContentBlocked(draftUrl)
+  const hasConnectionIssue =
+    syncStatus === 'error' || Boolean(syncError) || testResult?.ok === false
+  const showCorsHelper = !isHAPanel && (connection.mode !== 'ha' || hasConnectionIssue)
 
   const handleSaveAndConnect = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -95,6 +92,19 @@ export function SettingsView() {
     }
   }
 
+  const handleUnifiedSync = async () => {
+    setSyncingNow(true)
+    try {
+      if (isHAPanel || haLiveSensors?.installedInHA) {
+        await forceRefreshHASensors()
+      } else {
+        await syncNow({ showToast: true })
+      }
+    } finally {
+      setSyncingNow(false)
+    }
+  }
+
   const handleCopyCors = async () => {
     try {
       await navigator.clipboard.writeText(corsYamlSnippet)
@@ -104,33 +114,19 @@ export function SettingsView() {
     }
   }
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    try {
-      const text = await file.text()
-      const parsed = parseImportedConfigJson(text)
-      importBackupConfig(parsed)
-    } catch (err) {
-      addToast('error', err instanceof Error ? err.message : 'Import fehlgeschlagen.')
-    } finally {
-      e.target.value = ''
-    }
-  }
-
   const effectiveSyncTime = lastSyncedAt ?? config.lastConfigSyncedAt
 
   return (
     <div className="space-y-5">
-      {/* 1. Connection & Mode */}
+      {/* 1. Home Assistant Connection */}
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold">Home Assistant Verbindung</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
               {isHAPanel
-                ? 'Eingebettetes Sidebar-Panel: nutzt direkt deine aktive Home-Assistant-Sitzung und speichert sofort zentral in HA.'
-                : 'Sobald Home Assistant URL und Access Token eingetragen sind, wird Home Assistant direkt als Live-Backend genutzt und sofort synchronisiert.'}
+                ? 'Eingebettetes Sidebar-Panel: nutzt deine aktive Home-Assistant-Sitzung und synchronisiert automatisch.'
+                : 'Sobald Home Assistant URL und Access Token eingetragen sind, wird Home Assistant direkt als Live-Backend genutzt.'}
             </p>
           </div>
 
@@ -172,32 +168,39 @@ export function SettingsView() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <div>
+              <div className="space-y-1">
                 <p className="font-bold">
                   Direkt mit Home Assistant verbunden (Sidebar-Panel)
                 </p>
-                <p className="mt-0.5 opacity-90">
-                  Kein Long-Lived Access Token und keine CORS-Konfiguration nötig. Profile, Personen und Rotationsmuster werden automatisch zentral in Home Assistant (<code className="font-mono">.storage</code>) gespeichert und auf allen Geräten live synchron gehalten.
+                <p className="opacity-90">
+                  Profile, Personen, Overlays und Rotationsmuster werden automatisch zentral in Home Assistant gespeichert und live zwischen deinen Geräten synchronisiert.
                 </p>
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
+                  {discoveredCalendars.length > 0 && (
+                    <span>
+                      Erkannt: {discoveredCalendars.length} Kalender · {discoveredPersons.length} Personen
+                    </span>
+                  )}
+                  {effectiveSyncTime && (
+                    <span>
+                      Letzter Sync: {new Date(effectiveSyncTime).toLocaleString('de-DE')}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <button
               type="button"
-              disabled={refreshingSensors}
-              onClick={async () => {
-                setRefreshingSensors(true)
-                try {
-                  await forceRefreshHASensors()
-                } finally {
-                  setRefreshingSensors(false)
-                }
-              }}
+              disabled={syncingNow || syncStatus === 'syncing'}
+              onClick={() => void handleUnifiedSync()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshingSensors ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 ${
+                  syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
+                }`}
               />
-              <span>HA-Sensoren aktualisieren</span>
+              <span>Jetzt synchronisieren</span>
             </button>
           </div>
         ) : (
@@ -207,7 +210,7 @@ export function SettingsView() {
                 <div>
                   <p className="font-bold">Lokaler Demo-Modus aktiv</p>
                   <p className="mt-0.5 opacity-90">
-                    Trage unten deine Home Assistant URL und deinen Token ein und klicke auf „Verbinden &amp; direkt synchronisieren“, um sofort live auf Home Assistant umzustellen.
+                    Trage unten Home Assistant URL und Token ein und klicke auf „Verbinden &amp; direkt synchronisieren“, um sofort live umzustellen.
                   </p>
                 </div>
                 <button
@@ -273,7 +276,7 @@ export function SettingsView() {
                     </button>
                   </div>
                   <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                    Bleibt lokal in <code className="font-mono">localStorage</code> (nie im JSON-Backup). Aktiviert sofort das HA-Backend.
+                    Bleibt nur lokal im Browser gespeichert und aktiviert direkt das HA-Backend.
                   </p>
                 </div>
               </div>
@@ -288,7 +291,7 @@ export function SettingsView() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="submit"
                   disabled={testing}
@@ -301,6 +304,37 @@ export function SettingsView() {
                       : 'Verbinden & direkt synchronisieren'}
                   </span>
                 </button>
+
+                {connection.mode === 'ha' && (
+                  <button
+                    type="button"
+                    disabled={syncingNow || syncStatus === 'syncing'}
+                    onClick={() => void handleUnifiedSync()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold hover:bg-[#F7F7F5] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B] dark:hover:bg-[#2C3038]"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${
+                        syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>Jetzt synchronisieren</span>
+                  </button>
+                )}
+
+                {connection.mode === 'ha' && (effectiveSyncTime || discoveredCalendars.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                    {discoveredCalendars.length > 0 && (
+                      <span>
+                        {discoveredCalendars.length} Kalender · {discoveredPersons.length} Personen
+                      </span>
+                    )}
+                    {effectiveSyncTime && (
+                      <span>
+                        Letzter Sync: {new Date(effectiveSyncTime).toLocaleString('de-DE')}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </form>
 
@@ -313,32 +347,25 @@ export function SettingsView() {
                 }`}
               >
                 {testResult.ok ? (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Verbunden mit {testResult.locationName || 'Home Assistant'} (v
-                        {testResult.version}) — Backend &amp; Auto-Sync aktiv
-                      </span>
-                      {testResult.timeZone && testResult.timeZone !== config.timeZone && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateAppSettings({ timeZone: testResult.timeZone })
-                            addToast('success', `Zeitzone auf ${testResult.timeZone} gesetzt.`)
-                          }}
-                          className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
-                        >
-                          HA-Zeitzone übernehmen ({testResult.timeZone})
-                        </button>
-                      )}
-                    </div>
-                    <p>
-                      Gefunden: <strong>{testResult.calendars.length}</strong> Kalender-Entitäten (
-                      <code className="font-mono">calendar.*</code>) ·{' '}
-                      <strong>{testResult.persons.length}</strong> Personen (
-                      <code className="font-mono">person.*</code>)
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Verbunden mit {testResult.locationName || 'Home Assistant'} (v
+                      {testResult.version}) · {testResult.calendars.length} Kalender ·{' '}
+                      {testResult.persons.length} Personen
+                    </span>
+                    {testResult.timeZone && testResult.timeZone !== config.timeZone && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateAppSettings({ timeZone: testResult.timeZone })
+                          addToast('success', `Zeitzone auf ${testResult.timeZone} gesetzt.`)
+                        }}
+                        className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
+                      >
+                        HA-Zeitzone übernehmen ({testResult.timeZone})
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -348,214 +375,41 @@ export function SettingsView() {
                 )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Discovered Entities Summary */}
-        {(discoveredCalendars.length > 0 || discoveredPersons.length > 0) && (
-          <div className="mt-4 border-t border-[#E5E4DF] pt-4 dark:border-[#2C3038]">
-            <h2 className="mb-2 text-xs font-bold text-[#52525B] uppercase dark:text-[#A1A1AA]">
-              Verfügbare Home Assistant Entitäten
-            </h2>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {discoveredCalendars.map((cal) => {
-                const feat = cal.supportedFeatures ?? 0
-                const canCreate = (feat & 1) !== 0
-                const canDelete = (feat & 2) !== 0
-                const canUpdate = (feat & 4) !== 0
-                return (
-                  <div
-                    key={cal.entityId}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">{cal.friendlyName}</div>
-                      <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                        {cal.entityId}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 gap-1 font-mono text-[10px]">
-                      {canCreate && (
-                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                          +
-                        </span>
-                      )}
-                      {canDelete && (
-                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                          Del
-                        </span>
-                      )}
-                      {canUpdate && (
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          Upd
-                        </span>
-                      )}
-                      {feat === 0 && (
-                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                          Read
-                        </span>
-                      )}
-                    </div>
+            {showCorsHelper && (
+              <details
+                open={hasConnectionIssue}
+                className="group rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                  <span>CORS-Einrichtung für configuration.yaml</span>
+                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-2.5 space-y-2 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                      Für externen PWA-Zugriff diese Origin in Home Assistant freischalten:
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCors()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#191B1F] dark:hover:bg-[#22252B]"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>Kopieren</span>
+                    </button>
                   </div>
-                )
-              })}
-            </div>
+                  <pre className="overflow-x-auto rounded-lg bg-[#18181B] p-3 font-mono text-xs text-zinc-100">
+                    {corsYamlSnippet}
+                  </pre>
+                </div>
+              </details>
+            )}
           </div>
         )}
       </section>
 
-      {/* 2. CORS Configuration Helper (only needed outside HA / GitHub Pages) */}
-      {!isHAPanel && (
-        <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold">
-                CORS-Voraussetzung in Home Assistant
-              </h2>
-              <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                Wenn die PWA extern (z. B. über GitHub Pages) auf Home Assistant zugreift, muss diese Origin in{' '}
-                <code className="font-mono">configuration.yaml</code> freigeschaltet werden:
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleCopyCors()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              <span>Kopieren</span>
-            </button>
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-xl bg-[#18181B] p-3.5 font-mono text-xs text-zinc-100">
-            {corsYamlSnippet}
-          </pre>
-        </section>
-      )}
-
-      {/* 3. Centralized Config Sync & JSON Backup */}
-      <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
-        <h2 className="text-base font-bold">Zentrale Konfigurationsspeicherung</h2>
-        <p className="mt-0.5 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-          {isHAPanel || connection.mode === 'ha'
-            ? 'Home Assistant wird direkt als Backend verwendet: Alle Schichten, Profile, Personen, Overlays und Rotationsmuster werden automatisch bei jeder Änderung in Home Assistant gespeichert und live synchronisiert.'
-            : 'Im lokalen Demo-Modus werden Änderungen nur im Browser gespeichert, bis oben eine Home-Assistant-Verbindung eingerichtet wird.'}
-        </p>
-
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Live Sync Card */}
-          <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]">
-            <h3 className="text-xs font-bold tracking-wide text-[#52525B] uppercase dark:text-[#A1A1AA]">
-              Direkte Home-Assistant-Synchronisation
-            </h3>
-            <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-              {isHAPanel
-                ? 'Nutzt automatisch den zentralen Integrations-Speicher (.storage) und reagiert sofort auf Änderungen.'
-                : connection.mode === 'ha'
-                  ? haLiveSensors?.installedInHA
-                    ? 'Speichert automatisch im zentralen Integrations-Speicher (.storage) und aktualisiert sich live per WebSocket auf allen Geräten.'
-                    : 'Speichert automatisch in Home Assistant (Integration .storage oder Fallback-Kalender) und synchronisiert Änderungen sofort.'
-                  : 'Aktiv, sobald oben Home Assistant URL und Token verbunden sind.'}
-            </p>
-
-            {!isHAPanel && connection.mode === 'ha' && !haLiveSensors?.installedInHA && (
-              <div className="mt-2.5">
-                <label
-                  htmlFor="fallback-sync-calendar"
-                  className="mb-1 block text-[11px] font-medium text-[#52525B] dark:text-[#A1A1AA]"
-                >
-                  Fallback-Kalender (nur falls Integration nicht installiert ist)
-                </label>
-                <select
-                  id="fallback-sync-calendar"
-                  value={config.configSyncEntityId ?? config.persons[0]?.calendarEntityId ?? ''}
-                  onChange={(e) => updateAppSettings({ configSyncEntityId: e.target.value })}
-                  className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 font-mono text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
-                >
-                  {Array.from(
-                    new Set([
-                      ...config.persons.map((p) => p.calendarEntityId),
-                      ...discoveredCalendars.map((c) => c.entityId),
-                    ]),
-                  )
-                    .filter(Boolean)
-                    .map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            )}
-
-            {(isHAPanel || connection.mode === 'ha') && (
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={syncingNow || syncStatus === 'syncing'}
-                  onClick={async () => {
-                    setSyncingNow(true)
-                    try {
-                      await syncNow({ showToast: true })
-                    } finally {
-                      setSyncingNow(false)
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${
-                      syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
-                    }`}
-                  />
-                  <span>Jetzt synchronisieren</span>
-                </button>
-                {effectiveSyncTime && (
-                  <span className="font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                    Letzter Sync: {new Date(effectiveSyncTime).toLocaleString('de-DE')}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* JSON File Backup */}
-          <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 p-3.5 dark:border-[#2C3038] dark:bg-[#111214]">
-            <h3 className="text-xs font-bold tracking-wide text-[#52525B] uppercase dark:text-[#A1A1AA]">
-              JSON-Backup (Datei)
-            </h3>
-            <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-              Exportiert alle Profile, Personen, Overlays und Rotationsmuster als portable JSON-Datei.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={exportBackupJson}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#F4F4F5] dark:text-[#111214]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>JSON exportieren</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>JSON importieren</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json,.json"
-                onChange={(e) => void handleImportFile(e)}
-                className="hidden"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Theme & Timezone */}
+      {/* 2. Theme & Timezone */}
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <h2 className="text-base font-bold">Darstellung &amp; Zeitzone</h2>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
