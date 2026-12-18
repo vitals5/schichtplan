@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "schichtplan"
-VERSION: Final = "1.0.1"
+VERSION: Final = "1.1.0"
 
 STATIC_URL_PATH: Final = "/schichtplan_static"
 PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
@@ -33,14 +33,14 @@ DEFAULT_REFRESH_INTERVAL_MIN: Final = 5
 DEFAULT_SHOW_SIDEBAR: Final = True
 DEFAULT_SIDEBAR_TITLE: Final = "SchichtPlan"
 
-STATUS_KOMFORT: Final = "Komfort"
-STATUS_ABSENKUNG: Final = "Absenkung"
-STATUS_WIEDERAUFHEIZEN: Final = "Wiederaufheizen"
+STATUS_ANWESEND: Final = "Anwesend"
+STATUS_ABWESEND: Final = "Abwesend"
+STATUS_RUECKKEHR_BALD: Final = "Rueckkehr_bald"
 STATUS_URLAUB_ABWESEND: Final = "Urlaub_abwesend"
 
-HEATING_STATUS_OPTIONS: Final[list[str]] = [
-    STATUS_KOMFORT,
-    STATUS_ABSENKUNG,
-    STATUS_WIEDERAUFHEIZEN,
+PRESENCE_STATUS_OPTIONS: Final[list[str]] = [
+    STATUS_ANWESEND,
+    STATUS_ABWESEND,
+    STATUS_RUECKKEHR_BALD,
     STATUS_URLAUB_ABWESEND,
 ]

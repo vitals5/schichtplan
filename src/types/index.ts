@@ -113,10 +113,10 @@ export interface HeatingAutomationConfig {
   climateEntities: string[]
 }
 
-export type HeatingComfortState =
-  | 'Komfort'
-  | 'Absenkung'
-  | 'Wiederaufheizen'
+export type PresenceStatus =
+  | 'Anwesend'
+  | 'Abwesend'
+  | 'Rueckkehr_bald'
   | 'Urlaub_abwesend'
 
 export interface AppConfig {
@@ -217,7 +217,7 @@ export interface PersonLivePresence {
 
 export interface Stage2HASensorStates {
   installedInHA: boolean
-  heatingStatus?: string
+  presenceStatus?: string
   plannedEmpty?: string
   realAnyoneHome?: string
   nextDeparture?: string
@@ -232,8 +232,8 @@ export interface Stage2PresenceSnapshot {
   isPlannedEmptyNow: boolean
   isAnyoneRealHome: boolean
   realPresenceOverrideActive: boolean
-  heatingStatus: HeatingComfortState
-  heatingReason: string
+  presenceStatus: PresenceStatus
+  presenceReason: string
   nextDepartureIso: string | null
   nextReturnIso: string | null
   minutesUntilDeparture: number | null

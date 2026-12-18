@@ -161,14 +161,14 @@ export function RangeModal({ onClose }: RangeModalProps) {
                     <strong className="text-emerald-700 dark:text-emerald-400">
                       isHomePresence = true:
                     </strong>{' '}
-                    Person bleibt zu Hause (z. B. Urlaub zu Hause / Krank → Heizung im Komfortbetrieb).
+                    Person bleibt zu Hause (z. B. Urlaub zu Hause / Krank → Haushalt gilt als anwesend).
                   </>
                 ) : (
                   <>
                     <strong className="text-rose-700 dark:text-rose-400">
                       isHomePresence = false:
                     </strong>{' '}
-                    Person ist abwesend (z. B. Urlaub verreist → Heizung kann in Absenkbetrieb gehen).
+                    Person ist abwesend (z. B. Urlaub verreist → zählt für die Abwesenheits-Prognose).
                   </>
                 )}
               </p>

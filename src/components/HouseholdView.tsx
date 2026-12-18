@@ -94,7 +94,7 @@ export function HouseholdView() {
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
               Ordne jeder Person einen eigenen Home Assistant{' '}
               <code className="font-mono">local_calendar</code> und optional eine{' '}
-              <code className="font-mono">person.*</code>-Entität für Etappe 2 zu.
+              <code className="font-mono">person.*</code>-Entität für die Präsenz-Erkennung zu.
             </p>
           </div>
           <button
@@ -240,7 +240,7 @@ export function HouseholdView() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    HA Person-Entität (optional, Etappe 2)
+                    HA Person-Entität (optional, Präsenz)
                   </label>
                   {discoveredPersons.length > 0 && (
                     <select
@@ -324,7 +324,7 @@ export function HouseholdView() {
                   </div>
                   {person.personEntityId && (
                     <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
-                      Etappe 2: {person.personEntityId}
+                      Präsenz: {person.personEntityId}
                     </div>
                   )}
                 </div>

@@ -24,8 +24,8 @@ function createMockBridge(options?: {
       attributes: { friendly_name: 'Viktor' },
     },
     {
-      entity_id: 'sensor.schichtplan_heating_comfort_status',
-      state: 'Komfort',
+      entity_id: 'sensor.schichtplan_presence_status',
+      state: 'Anwesend',
       attributes: { grund: 'Mindestens eine Person ist real zu Hause' },
     },
     {
@@ -59,8 +59,8 @@ function createMockBridge(options?: {
       if (msg.type === 'schichtplan/get_status') {
         return {
           status: {
-            heating_status: 'Komfort',
-            heating_reason: 'Mindestens eine Person ist real zu Hause',
+            presence_status: 'Anwesend',
+            presence_reason: 'Mindestens eine Person ist real zu Hause',
             is_planned_empty_now: false,
             is_anyone_real_home: true,
             next_departure: null,
@@ -98,8 +98,26 @@ describe('HAPanelBackend WebSocket & frontend bridge integration', () => {
     const live = await backend.fetchLiveStage2States(['person.viktor'])
     expect(live.personStates['person.viktor']).toBe('home')
     expect(live.haSensors.installedInHA).toBe(true)
-    expect(live.haSensors.heatingStatus).toBe('Komfort')
+    expect(live.haSensors.presenceStatus).toBe('Anwesend')
     expect(live.haSensors.realAnyoneHome).toBe('on')
+  })
+
+  it('normalizes legacy sensor.schichtplan_heating_comfort_status state values cleanly', async () => {
+    const { bridge } = createMockBridge({
+      states: [
+        {
+          entity_id: 'sensor.schichtplan_heating_comfort_status',
+          state: 'Komfort',
+          attributes: { grund: 'Legacy Zustand' },
+        },
+      ],
+    })
+    bridge.callWS = vi.fn(async () => ({ status: null }) as never)
+    const backend = new HAPanelBackend(bridge)
+
+    const live = await backend.fetchLiveStage2States([])
+    expect(live.haSensors.installedInHA).toBe(true)
+    expect(live.haSensors.presenceStatus).toBe('Anwesend')
   })
 
   it('triggers schichtplan/refresh after creating or replacing events', async () => {

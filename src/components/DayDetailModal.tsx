@@ -537,7 +537,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   <span>
                     {showJsonPreview
                       ? 'HA JSON-Vorschau ausblenden'
-                      : 'HA JSON-Vorschau anzeigen (Etappe 2 Schema)'}
+                      : 'HA JSON-Vorschau anzeigen (Event-Schema)'}
                   </span>
                 </button>
                 {showJsonPreview && previewJsonData && (

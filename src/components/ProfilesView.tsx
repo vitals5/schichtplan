@@ -69,7 +69,7 @@ export function ProfilesView() {
         <div>
           <h1 className="text-lg font-bold">Schichtprofile &amp; Vorlagen</h1>
           <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-            Definiere Arbeitszeiten, Fahrzeit-Puffer und Anwesenheits-Flag (isHomePresence) für Etappe 2.
+            Definiere Arbeitszeiten, Fahrzeit-Puffer und Anwesenheits-Flag (isHomePresence) für die Präsenz-Auswertung.
           </p>
         </div>
         <button
@@ -201,7 +201,7 @@ export function ProfilesView() {
                 <div>
                   <div className="font-bold">Person zu Hause (isHomePresence)</div>
                   <div className="text-[#71717A] dark:text-[#A1A1AA]">
-                    Aktiv bei Homeoffice, Urlaub zu Hause oder Krank (Heizung Komfort).
+                    Aktiv bei Homeoffice, Urlaub zu Hause oder Krank (Person gilt als zu Hause).
                   </div>
                 </div>
               </label>
@@ -381,9 +381,7 @@ export function ProfilesView() {
                     }`}
                   >
                     <Home className="h-3 w-3" />
-                    {profile.isHomePresence
-                      ? 'Zu Hause (Komfort)'
-                      : 'Abwesend (Absenkung)'}
+                    {profile.isHomePresence ? 'Zu Hause' : 'Abwesend'}
                   </span>
 
                   {!profile.isAllDay &&

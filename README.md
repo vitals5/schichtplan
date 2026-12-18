@@ -28,60 +28,50 @@ Plattformübergreifender **Schicht-, Urlaubs- und Abwesenheitsplaner** für Mehr
 
 ## Bereitgestellte Entitäten
 
-Die Integration berechnet kontinuierlich (inkl. Fahrzeit-Puffer `commuteBeforeMin` / `commuteAfterMin`, Nachtschicht-Rollover, `isHomePresence`-Flags und `Europe/Berlin`-Zeitzone) folgende Entitäten — deine eigenen Heizungs-, Licht- oder Alarm-Automationen kannst du damit völlig frei gestalten:
+Die Integration berechnet kontinuierlich (inkl. Fahrzeit-Puffer `commuteBeforeMin` / `commuteAfterMin`, Nachtschicht-Rollover, `isHomePresence`-Flags und `Europe/Berlin`-Zeitzone) neutrale Präsenz- und Zeitstempel-Entitäten. Schwellenwerte und nachgelagerte Automationen (z. B. Licht, Rollläden, Alarm, Lüftung, Klima oder Energie) verwaltest du frei außerhalb der App direkt in Home Assistant:
 
 | Entität | Typ / Einheit | Beschreibung |
 |---|---|---|
-| `sensor.schichtplan_heating_comfort_status` | Enum | Einer der 4 Zustände: `Komfort`, `Absenkung`, `Wiederaufheizen`, `Urlaub_abwesend` (inkl. Attribut `grund`, `reale_anwesenheit_override`, Restzeiten) |
+| `sensor.schichtplan_presence_status` | Enum | Einer der 4 Zustände: `Anwesend`, `Abwesend`, `Rueckkehr_bald`, `Urlaub_abwesend` (inkl. Attribut `grund`, `reale_anwesenheit_override`, Restzeiten) |
 | `binary_sensor.schichtplan_house_planned_empty` | Binary Sensor | `on`, wenn laut Schichtplänen und Fahrzeiten niemand zu Hause ist |
 | `binary_sensor.schichtplan_anyone_real_home` | Occupancy | `on`, sobald mindestens eine zugeordnete `person.*` real `home` ist (hat immer Vorrang!) |
 | `sensor.schichtplan_next_departure` | Timestamp | Nächste geplante Haushalts-Abfahrt (inkl. Anfahrtszeit) |
 | `sensor.schichtplan_next_return` | Timestamp | Nächste geplante Rückkehr eines Bewohners (inkl. Abfahrtszeit) |
 | `sensor.schichtplan_empty_phase_duration` | Minuten (`duration`) | Gesamtdauer der aktuellen bzw. bevorstehenden Leerphase |
-| `number.schichtplan_min_setback_duration` | Konfiguration (`min`) | Mindestdauer einer Leerphase vor Absenkung (Durchheiz-Schutz, Standard `90`) |
-| `number.schichtplan_preheat_lead_time` | Konfiguration (`min`) | Vorheizzeit vor geplanter Rückkehr für `Wiederaufheizen` (Standard `60`) |
+| `number.schichtplan_min_absence_duration` | Konfiguration (`min`) | Mindestdauer einer Leerphase vor Statuswechsel auf `Abwesend` (Standard `90`) |
+| `number.schichtplan_return_lead_time` | Konfiguration (`min`) | Vorlaufzeit vor geplanter Rückkehr für `Rueckkehr_bald` (Standard `60`) |
 | `number.schichtplan_vacation_threshold` | Konfiguration (`h`) | Abwesenheitsdauer bis `Urlaub_abwesend` aktiv wird (Standard `24`) |
 
-### Beispiel-Automation auf Basis des Komfort-Sensors
+### Beispiel-Automation auf Basis von `sensor.schichtplan_presence_status`
 
 ```yaml
-alias: "Heizung nach SchichtPlan Komfort-Status"
+alias: "Aktion nach SchichtPlan Präsenz-Status"
 mode: single
 triggers:
   - trigger: state
-    entity_id: sensor.schichtplan_heating_comfort_status
+    entity_id: sensor.schichtplan_presence_status
 actions:
   - choose:
       - conditions:
           - condition: state
-            entity_id: sensor.schichtplan_heating_comfort_status
-            state: [Komfort, Wiederaufheizen]
+            entity_id: sensor.schichtplan_presence_status
+            state:
+              - Anwesend
+              - Rueckkehr_bald
         sequence:
-          - action: climate.set_temperature
+          - action: input_boolean.turn_on
             target:
-              entity_id: climate.wohnzimmer
-            data:
-              temperature: 21.0
+              entity_id: input_boolean.zuhause_modus
       - conditions:
           - condition: state
-            entity_id: sensor.schichtplan_heating_comfort_status
-            state: Absenkung
+            entity_id: sensor.schichtplan_presence_status
+            state:
+              - Abwesend
+              - Urlaub_abwesend
         sequence:
-          - action: climate.set_temperature
+          - action: input_boolean.turn_off
             target:
-              entity_id: climate.wohnzimmer
-            data:
-              temperature: 18.0
-      - conditions:
-          - condition: state
-            entity_id: sensor.schichtplan_heating_comfort_status
-            state: Urlaub_abwesend
-        sequence:
-          - action: climate.set_temperature
-            target:
-              entity_id: climate.wohnzimmer
-            data:
-              temperature: 15.5
+              entity_id: input_boolean.zuhause_modus
 ```
 
 ---
@@ -94,7 +84,7 @@ actions:
 - **Rotations- & Wochenmuster-Generator** mit **Überschreibungs-Schutz** (*Nur leere Tage füllen*).
 - **Zeitraum-Auswahl**, **Einzeltag-Überschreibung**, **Schicht-Tausch** & **1-Klick „Heute doch Zuhause / Krank“**.
 - **Feiertage & Schulferien** als rein lesbare Hintergrund-Overlays (`calendar.*`).
-- **Live-Prognose-Leiste & „Was-wäre-wenn“-Simulator** im Tab **Heizung**.
+- **Live-Prognose-Leiste & „Was-wäre-wenn“-Simulator** im rein lesenden Tab **Präsenz**.
 
 ---
 
@@ -108,7 +98,7 @@ http:
     - https://vitals5.github.io
 ```
 
-*(Falls jemand Home Assistant ohne Custom Integration betreiben möchte, liegt im Tab **Heizung** bzw. unter [`homeassistant/packages/schichtplan_presence.yaml`](homeassistant/packages/schichtplan_presence.yaml) weiterhin eine optionale YAML-Package-Alternative bereit.)*
+*(Für Installationen ohne Custom Integration liegt unter [`homeassistant/packages/schichtplan_presence.yaml`](homeassistant/packages/schichtplan_presence.yaml) zusätzlich weiterhin eine manuelle YAML-Package-Referenz bereit.)*
 
 ---
 

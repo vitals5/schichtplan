@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_SHOW_SIDEBAR, CONF_SIDEBAR_TITLE, DEFAULT_SHOW_SIDEBAR, DEFAULT_SIDEBAR_TITLE
+from .const import (
+    CONF_SHOW_SIDEBAR,
+    CONF_SIDEBAR_TITLE,
+    DEFAULT_SHOW_SIDEBAR,
+    DEFAULT_SIDEBAR_TITLE,
+    DOMAIN,
+)
 from .coordinator import SchichtPlanCoordinator
 from .panel import async_register_schichtplan_panel, async_unregister_schichtplan_panel
 from .storage import SchichtPlanStore
@@ -27,6 +35,44 @@ class SchichtPlanRuntimeData:
 
     store: SchichtPlanStore
     coordinator: SchichtPlanCoordinator
+
+
+def _migrate_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Migrate v1.0.x heating-named entities to neutral v1.1.0 entity IDs."""
+    ent_reg = er.async_get(hass)
+    migrations = (
+        (
+            "sensor",
+            f"{entry.entry_id}_heating_comfort_status",
+            f"{entry.entry_id}_presence_status",
+            "sensor.schichtplan_presence_status",
+        ),
+        (
+            "number",
+            f"{entry.entry_id}_min_setback_duration",
+            f"{entry.entry_id}_min_absence_duration",
+            "number.schichtplan_min_absence_duration",
+        ),
+        (
+            "number",
+            f"{entry.entry_id}_preheat_lead_time",
+            f"{entry.entry_id}_return_lead_time",
+            "number.schichtplan_return_lead_time",
+        ),
+    )
+
+    for platform, old_uid, new_uid, new_entity_id in migrations:
+        old_eid = ent_reg.async_get_entity_id(platform, DOMAIN, old_uid)
+        if not old_eid:
+            continue
+        existing_new_eid = ent_reg.async_get_entity_id(platform, DOMAIN, new_uid)
+        if existing_new_eid:
+            ent_reg.async_remove(old_eid)
+        else:
+            kwargs: dict[str, Any] = {"new_unique_id": new_uid}
+            if ent_reg.async_get(new_entity_id) is None:
+                kwargs["new_entity_id"] = new_entity_id
+            ent_reg.async_update_entity(old_eid, **kwargs)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -54,6 +100,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     else:
         async_unregister_schichtplan_panel(hass)
 
+    _migrate_legacy_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True

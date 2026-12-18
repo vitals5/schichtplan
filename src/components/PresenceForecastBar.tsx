@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, Flame, Home, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, Clock, Home, LogOut, Plane, Sparkles } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { computeHouseholdEmptyWindows } from '../utils/presenceForecast'
 import {
@@ -48,14 +48,32 @@ export function PresenceForecastBar() {
         ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200'
         : 'border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
 
-  const heatingPillClass =
-    stage2Snapshot.heatingStatus === 'Komfort'
+  const presencePillClass =
+    stage2Snapshot.presenceStatus === 'Anwesend'
       ? 'bg-emerald-600/12 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-      : stage2Snapshot.heatingStatus === 'Wiederaufheizen'
+      : stage2Snapshot.presenceStatus === 'Rueckkehr_bald'
         ? 'bg-amber-600/15 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300'
-        : stage2Snapshot.heatingStatus === 'Urlaub_abwesend'
+        : stage2Snapshot.presenceStatus === 'Urlaub_abwesend'
           ? 'bg-rose-600/12 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
           : 'bg-sky-600/12 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+
+  const presencePillLabel =
+    stage2Snapshot.presenceStatus === 'Anwesend'
+      ? 'Anwesend'
+      : stage2Snapshot.presenceStatus === 'Rueckkehr_bald'
+        ? 'Rückkehr bald'
+        : stage2Snapshot.presenceStatus === 'Urlaub_abwesend'
+          ? 'Urlaub abwesend'
+          : 'Abwesend'
+
+  const StatusIcon =
+    stage2Snapshot.presenceStatus === 'Anwesend'
+      ? Home
+      : stage2Snapshot.presenceStatus === 'Rueckkehr_bald'
+        ? Clock
+        : stage2Snapshot.presenceStatus === 'Urlaub_abwesend'
+          ? Plane
+          : LogOut
 
   return (
     <div className={`rounded-xl border transition ${statusTone}`}>
@@ -88,12 +106,12 @@ export function PresenceForecastBar() {
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab('heating')}
-            title={stage2Snapshot.heatingReason}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition hover:opacity-85 ${heatingPillClass}`}
+            onClick={() => setActiveTab('presence')}
+            title={stage2Snapshot.presenceReason}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition hover:opacity-85 ${presencePillClass}`}
           >
-            <Flame className="h-3 w-3" />
-            <span>{stage2Snapshot.heatingStatus}</span>
+            <StatusIcon className="h-3 w-3" />
+            <span>{presencePillLabel}</span>
             {stage2Snapshot.realPresenceOverrideActive && (
               <span className="ml-0.5 rounded bg-emerald-600 px-1 text-[9px] text-white">
                 Real
@@ -121,7 +139,7 @@ export function PresenceForecastBar() {
           <div className="mb-2 flex items-center justify-between text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5" />
-              Etappe-2-Vorschau (Schnittmenge aller Abwesenheiten mit Puffer; reale person.*-Sensoren haben in HA Vorrang)
+              Präsenz-Vorschau (Schnittmenge aller Abwesenheiten mit Puffer; reale person.*-Sensoren haben in HA Vorrang)
             </span>
           </div>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-7">

@@ -160,7 +160,7 @@ export function SettingsView() {
                   Direkt mit Home Assistant verbunden (Sidebar-Panel)
                 </p>
                 <p className="mt-0.5 opacity-90">
-                  Kein Long-Lived Access Token und keine CORS-Konfiguration nötig. Profile, Personen, Rotationsmuster und Schwellenwerte werden automatisch zentral in Home Assistant (<code className="font-mono">.storage</code>) gespeichert und auf allen Geräten synchron gehalten.
+                  Kein Long-Lived Access Token und keine CORS-Konfiguration nötig. Profile, Personen und Rotationsmuster werden automatisch zentral in Home Assistant (<code className="font-mono">.storage</code>) gespeichert und auf allen Geräten synchron gehalten.
                 </p>
               </div>
             </div>

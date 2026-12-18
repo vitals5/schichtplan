@@ -159,7 +159,6 @@ export class HAClient implements CalendarBackend {
 
       const calendars: HADiscoveredEntity[] = []
       const persons: HADiscoveredEntity[] = []
-      const climates: HADiscoveredEntity[] = []
 
       for (const item of states) {
         if (item.entity_id.startsWith('calendar.')) {
@@ -177,19 +176,11 @@ export class HAClient implements CalendarBackend {
             friendlyName: item.attributes?.friendly_name ?? item.entity_id,
             state: item.state,
           })
-        } else if (item.entity_id.startsWith('climate.')) {
-          climates.push({
-            entityId: item.entity_id,
-            domain: 'climate',
-            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
-            state: item.state,
-          })
         }
       }
 
       calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
       persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
-      climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
 
       return {
         ok: true,
@@ -198,7 +189,7 @@ export class HAClient implements CalendarBackend {
         timeZone: haCfg.time_zone,
         calendars,
         persons,
-        climates,
+        climates: [],
       }
     } catch (err) {
       if (err instanceof HAClientError) {
@@ -224,20 +215,10 @@ export class HAClient implements CalendarBackend {
   async fetchLiveStage2States(personEntityIds: string[]): Promise<LiveStage2StatesResult> {
     const states = await this.requestJson<HAStateItem[]>('/api/states')
     const byId = new Map<string, HAStateItem>()
-    const climates: HADiscoveredEntity[] = []
 
     for (const item of states) {
       byId.set(item.entity_id, item)
-      if (item.entity_id.startsWith('climate.')) {
-        climates.push({
-          entityId: item.entity_id,
-          domain: 'climate',
-          friendlyName: item.attributes?.friendly_name ?? item.entity_id,
-          state: item.state,
-        })
-      }
     }
-    climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
 
     const personStates: Record<string, string> = {}
     for (const pid of personEntityIds) {
@@ -246,9 +227,9 @@ export class HAClient implements CalendarBackend {
       }
     }
 
-    const heatingSensor =
-      byId.get('sensor.schichtplan_heating_comfort_status') ??
-      byId.get('sensor.schichtplan_heizung_komfort_status')
+    const presenceSensor =
+      byId.get('sensor.schichtplan_presence_status') ??
+      byId.get('sensor.schichtplan_heating_comfort_status')
     const plannedEmptySensor =
       byId.get('binary_sensor.schichtplan_house_planned_empty') ??
       byId.get('binary_sensor.schichtplan_haus_geplant_leer')
@@ -264,23 +245,31 @@ export class HAClient implements CalendarBackend {
     const durationSensor =
       byId.get('sensor.schichtplan_empty_phase_duration') ??
       byId.get('sensor.schichtplan_leerphase_dauer')
-    const autoToggle = byId.get('input_boolean.schichtplan_heizungsautomation_aktiv')
+
+    const rawStatus = presenceSensor?.state
+    const presenceStatus =
+      rawStatus === 'Komfort'
+        ? 'Anwesend'
+        : rawStatus === 'Absenkung'
+          ? 'Abwesend'
+          : rawStatus === 'Wiederaufheizen'
+            ? 'Rueckkehr_bald'
+            : rawStatus
 
     const haSensors: Stage2HASensorStates = {
-      installedInHA: Boolean(heatingSensor || plannedEmptySensor),
-      heatingStatus: heatingSensor?.state,
+      installedInHA: Boolean(presenceSensor || plannedEmptySensor),
+      presenceStatus,
       plannedEmpty: plannedEmptySensor?.state,
       realAnyoneHome: realHomeSensor?.state,
       nextDeparture: nextDepSensor?.state,
       nextReturn: nextRetSensor?.state,
       emptyDurationMin: durationSensor?.state,
-      automationEnabled: autoToggle?.state,
-      reason: heatingSensor?.attributes?.grund,
+      reason: presenceSensor?.attributes?.grund,
     }
 
     return {
       personStates,
-      climates,
+      climates: [],
       haSensors,
     }
   }

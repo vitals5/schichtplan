@@ -62,7 +62,7 @@ import {
   todayYmd,
 } from '../utils/timezone'
 
-export type AppTab = 'planner' | 'profiles' | 'household' | 'heating' | 'settings'
+export type AppTab = 'planner' | 'profiles' | 'household' | 'presence' | 'settings'
 export type PlannerViewMode = 'month' | 'week'
 export type PlannerScopeMode = 'household' | 'single'
 

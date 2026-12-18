@@ -1,7 +1,7 @@
-import { HeatingView } from './components/HeatingView'
 import { HouseholdView } from './components/HouseholdView'
 import { Layout } from './components/Layout'
 import { PlannerView } from './components/PlannerView'
+import { PresenceView } from './components/PresenceView'
 import { ProfilesView } from './components/ProfilesView'
 import { SettingsView } from './components/SettingsView'
 import { AppProvider, useApp } from './context/AppContext'
@@ -16,8 +16,8 @@ function ActiveTabView() {
       return <ProfilesView />
     case 'household':
       return <HouseholdView />
-    case 'heating':
-      return <HeatingView />
+    case 'presence':
+      return <PresenceView />
     case 'settings':
       return <SettingsView />
     default:

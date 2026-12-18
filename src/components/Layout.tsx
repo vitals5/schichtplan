@@ -3,9 +3,9 @@ import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
-  Flame,
   Layers,
   Menu,
+  Radio,
   RefreshCw,
   Settings,
   Users,
@@ -23,7 +23,7 @@ const NAV_ITEMS: Array<{
   { id: 'planner', label: 'Planer', icon: CalendarDays },
   { id: 'profiles', label: 'Profile', icon: Layers },
   { id: 'household', label: 'Haushalt', icon: Users },
-  { id: 'heating', label: 'Heizung', icon: Flame },
+  { id: 'presence', label: 'Präsenz', icon: Radio },
   { id: 'settings', label: 'Verbindung', mobileLabel: 'Setup', icon: Settings },
 ]
 
@@ -211,7 +211,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed right-3 bottom-20 z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5"
+          className="fixed right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5"
         >
           {toasts.map((toast) => (
             <div

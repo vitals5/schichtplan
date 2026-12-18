@@ -85,7 +85,7 @@ def key_paths(obj: object, prefix: str = "") -> set[str]:
 
 
 class SchichtPlanEngineTests(unittest.TestCase):
-    def test_komfort_absenkung_wiederaufheizen(self) -> None:
+    def test_anwesend_abwesend_rueckkehr_bald(self) -> None:
         early_v = {
             "summary": "F - Frühschicht",
             "start": "2026-12-18T06:00:00+01:00",
@@ -115,7 +115,7 @@ class SchichtPlanEngineTests(unittest.TestCase):
             BERLIN,
         )
         self.assertFalse(before.is_planned_empty_now)
-        self.assertEqual(before.heating_status, "Komfort")
+        self.assertEqual(before.presence_status, "Anwesend")
         self.assertEqual(before.minutes_until_departure, 35)
         self.assertEqual(before.current_or_next_duration_min, 530)
 
@@ -128,10 +128,10 @@ class SchichtPlanEngineTests(unittest.TestCase):
             BERLIN,
         )
         self.assertTrue(mid.is_planned_empty_now)
-        self.assertEqual(mid.heating_status, "Absenkung")
+        self.assertEqual(mid.presence_status, "Abwesend")
         self.assertEqual(mid.current_or_next_duration_min, 530)
 
-        preheat = evaluate_household_presence(
+        lead = evaluate_household_presence(
             datetime(2026, 12, 18, 13, 45, tzinfo=BERLIN),
             cals,
             agenda,
@@ -139,10 +139,10 @@ class SchichtPlanEngineTests(unittest.TestCase):
             settings,
             BERLIN,
         )
-        self.assertTrue(preheat.is_planned_empty_now)
-        self.assertEqual(preheat.current_or_next_duration_min, 530)
-        self.assertEqual(preheat.minutes_until_return, 40)
-        self.assertEqual(preheat.heating_status, "Wiederaufheizen")
+        self.assertTrue(lead.is_planned_empty_now)
+        self.assertEqual(lead.current_or_next_duration_min, 530)
+        self.assertEqual(lead.minutes_until_return, 40)
+        self.assertEqual(lead.presence_status, "Rueckkehr_bald")
 
     def test_real_presence_override(self) -> None:
         early = {
@@ -162,9 +162,9 @@ class SchichtPlanEngineTests(unittest.TestCase):
         self.assertTrue(res.is_planned_empty_now)
         self.assertTrue(res.is_anyone_real_home)
         self.assertTrue(res.real_presence_override_active)
-        self.assertEqual(res.heating_status, "Komfort")
+        self.assertEqual(res.presence_status, "Anwesend")
 
-    def test_short_gap_durchheizen(self) -> None:
+    def test_short_gap_stays_anwesend(self) -> None:
         early = {
             "summary": "F - Frühschicht",
             "start": "2026-12-18T06:00:00+01:00",
@@ -187,7 +187,8 @@ class SchichtPlanEngineTests(unittest.TestCase):
         )
         self.assertTrue(res.is_planned_empty_now)
         self.assertEqual(res.current_or_next_duration_min, 50)
-        self.assertEqual(res.heating_status, "Komfort")
+        self.assertEqual(res.presence_status, "Anwesend")
+        self.assertIn("bleibt anwesend", res.presence_reason)
 
     def test_vacation_vs_mixed_and_sentinel_plaintext(self) -> None:
         vac = {
@@ -216,7 +217,7 @@ class SchichtPlanEngineTests(unittest.TestCase):
             HeatingSettings(),
             BERLIN,
         )
-        self.assertEqual(both_vac.heating_status, "Urlaub_abwesend")
+        self.assertEqual(both_vac.presence_status, "Urlaub_abwesend")
 
         mixed = evaluate_household_presence(
             datetime(2026, 12, 20, 10, 0, tzinfo=BERLIN),
@@ -231,7 +232,7 @@ class SchichtPlanEngineTests(unittest.TestCase):
         )
         self.assertTrue(mixed.is_planned_empty_now)
         self.assertEqual(mixed.current_or_next_duration_min, 480)
-        self.assertEqual(mixed.heating_status, "Absenkung")
+        self.assertEqual(mixed.presence_status, "Abwesend")
 
     def test_night_shift_rollover_home_presence_and_dst(self) -> None:
         night = {
@@ -249,7 +250,7 @@ class SchichtPlanEngineTests(unittest.TestCase):
             BERLIN,
         )
         self.assertTrue(res.is_planned_empty_now)
-        self.assertEqual(res.heating_status, "Absenkung")
+        self.assertEqual(res.presence_status, "Abwesend")
         self.assertEqual(res.current_or_next_duration_min, 530)
 
         # Home-presence override blocks empty house during Dec 18 (23:00 inside Dec 18 all-day)
@@ -271,9 +272,9 @@ class SchichtPlanEngineTests(unittest.TestCase):
             BERLIN,
         )
         self.assertFalse(prot_before_midnight.is_planned_empty_now)
-        self.assertEqual(prot_before_midnight.heating_status, "Komfort")
+        self.assertEqual(prot_before_midnight.presence_status, "Anwesend")
 
-        # Covering Dec 18-19 keeps 02:30 Dec 19 protected as Komfort
+        # Covering Dec 18-19 keeps 02:30 Dec 19 protected as Anwesend
         home_ev_2d = {
             "summary": "UH - Urlaub (zu Hause)",
             "start": "2026-12-18",
@@ -292,7 +293,7 @@ class SchichtPlanEngineTests(unittest.TestCase):
             BERLIN,
         )
         self.assertFalse(prot_after_midnight.is_planned_empty_now)
-        self.assertEqual(prot_after_midnight.heating_status, "Komfort")
+        self.assertEqual(prot_after_midnight.presence_status, "Anwesend")
 
         # DST spring forward (2027-03-28: 02:00 jumps to 03:00 -> 23h day = 1380 min)
         dst_vac = {
@@ -324,9 +325,27 @@ class SchichtPlanPackagingTests(unittest.TestCase):
         self.assertTrue(manifest["single_config_entry"])
         self.assertIn("panel_custom", manifest["dependencies"])
 
-        de = json.loads((COMP_DIR / "translations" / "de.json").read_text(encoding="utf-8"))
-        en = json.loads((COMP_DIR / "translations" / "en.json").read_text(encoding="utf-8"))
+        de_raw = (COMP_DIR / "translations" / "de.json").read_text(encoding="utf-8")
+        en_raw = (COMP_DIR / "translations" / "en.json").read_text(encoding="utf-8")
+        de = json.loads(de_raw)
+        en = json.loads(en_raw)
         self.assertEqual(key_paths(de), key_paths(en))
+
+        def _collect_strings(obj: object) -> list[str]:
+            if isinstance(obj, str):
+                return [obj]
+            if isinstance(obj, dict):
+                vals: list[str] = []
+                for v in obj.values():
+                    vals.extend(_collect_strings(v))
+                return vals
+            return []
+
+        texts = _collect_strings(de) + _collect_strings(en) + list(key_paths(de.get("entity", {})))
+        for txt in texts:
+            low = txt.lower()
+            for forbidden in ("heiz", "heating", "preheat"):
+                self.assertNotIn(forbidden, low)
 
         self.assertFalse((COMP_DIR / "strings.json").exists())
 

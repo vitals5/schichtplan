@@ -7,8 +7,8 @@
         "data": {
           "calendars": "Shift calendars (calendar.*)",
           "persons": "Persons for real presence (person.*)",
-          "min_setback_duration_min": "Minimum setback duration (min)",
-          "preheat_lead_min": "Preheat lead time before return (min)",
+          "min_setback_duration_min": "Minimum absence duration (min)",
+          "preheat_lead_min": "Return lead time before return (min)",
           "vacation_threshold_hours": "Vacation threshold (h)",
           "forecast_horizon_hours": "Forecast horizon (h)",
           "show_sidebar": "Show SchichtPlan in Home Assistant sidebar",
@@ -17,8 +17,8 @@
         "data_description": {
           "calendars": "All household calendar entities. Detailed person mapping can be customized at any time inside the sidebar panel.",
           "persons": "Real presence (home) overrides the planned schedule immediately.",
-          "min_setback_duration_min": "Shorter empty gaps stay on Komfort to avoid wasteful cycling.",
-          "preheat_lead_min": "Switches to Wiederaufheizen this many minutes before planned return."
+          "min_setback_duration_min": "Shorter empty gaps still count as present to avoid brief toggling.",
+          "preheat_lead_min": "Switches to Rueckkehr_bald this many minutes before planned return."
         }
       }
     },
@@ -30,12 +30,12 @@
     "step": {
       "init": {
         "title": "SchichtPlan Settings",
-        "description": "Adjust tracked calendars, person entities, and comfort-state thresholds.",
+        "description": "Adjust tracked calendars, person entities, and presence thresholds.",
         "data": {
           "calendars": "Shift calendars (calendar.*)",
           "persons": "Persons for real presence (person.*)",
-          "min_setback_duration_min": "Minimum setback duration (min)",
-          "preheat_lead_min": "Preheat lead time before return (min)",
+          "min_setback_duration_min": "Minimum absence duration (min)",
+          "preheat_lead_min": "Return lead time before return (min)",
           "vacation_threshold_hours": "Vacation threshold (h)",
           "forecast_horizon_hours": "Forecast horizon (h)",
           "show_sidebar": "Show SchichtPlan in Home Assistant sidebar",
@@ -54,8 +54,8 @@
       }
     },
     "sensor": {
-      "heating_comfort_status": {
-        "name": "Heating comfort status"
+      "presence_status": {
+        "name": "Presence status"
       },
       "next_departure": {
         "name": "Next departure"
@@ -68,11 +68,11 @@
       }
     },
     "number": {
-      "min_setback_duration": {
-        "name": "Minimum setback duration"
+      "min_absence_duration": {
+        "name": "Minimum absence duration"
       },
-      "preheat_lead_time": {
-        "name": "Preheat lead time"
+      "return_lead_time": {
+        "name": "Return lead time"
       },
       "vacation_threshold": {
         "name": "Vacation threshold"

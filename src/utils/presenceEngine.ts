@@ -3,9 +3,9 @@ import type {
   CalendarShiftEvent,
   EmptyPhaseInterval,
   HeatingAutomationConfig,
-  HeatingComfortState,
   HouseholdPerson,
   PersonLivePresence,
+  PresenceStatus,
   Stage2HASensorStates,
   Stage2PresenceSnapshot,
 } from '../types'
@@ -114,9 +114,9 @@ export interface ComputeStage2Input {
 }
 
 /**
- * Evaluates Stage 2 household presence & heating comfort state over a continuous
- * horizon `[nowMs, nowMs + forecastHorizonHours]` using the exact sweep-line
- * midpoint intersection algorithm mirrored in Home Assistant YAML templates.
+ * Evaluates household occupancy & presence status over a continuous
+ * horizon `[nowMs, nowMs + forecastHorizonHours]` using sweep-line
+ * midpoint intersection mirrored in the Home Assistant integration.
  */
 export function computeStage2Snapshot(input: ComputeStage2Input): Stage2PresenceSnapshot {
   const heating = input.heating ?? DEFAULT_HEATING_CONFIG
@@ -163,8 +163,8 @@ export function computeStage2Snapshot(input: ComputeStage2Input): Stage2Presence
       isPlannedEmptyNow: false,
       isAnyoneRealHome: false,
       realPresenceOverrideActive: false,
-      heatingStatus: 'Komfort',
-      heatingReason: 'Keine Haushaltsmitglieder konfiguriert',
+      presenceStatus: 'Anwesend',
+      presenceReason: 'Keine Haushaltsmitglieder konfiguriert',
       nextDepartureIso: null,
       nextReturnIso: null,
       minutesUntilDeparture: null,
@@ -262,36 +262,36 @@ export function computeStage2Snapshot(input: ComputeStage2Input): Stage2Presence
 
   const realPresenceOverrideActive = isAnyoneRealHome && isPlannedEmptyNow
 
-  let heatingStatus: HeatingComfortState
-  let heatingReason: string
+  let presenceStatus: PresenceStatus
+  let presenceReason: string
 
   if (isAnyoneRealHome) {
-    heatingStatus = 'Komfort'
-    heatingReason = isPlannedEmptyNow
+    presenceStatus = 'Anwesend'
+    presenceReason = isPlannedEmptyNow
       ? 'Reale Anwesenheit überstimmt Planung (mind. 1 person.* = home)'
       : 'Mindestens eine Person ist real zu Hause (person.* = home)'
   } else if (!activeWindow) {
-    heatingStatus = 'Komfort'
-    heatingReason = 'Mindestens eine Person ist laut Schichtplan zu Hause'
+    presenceStatus = 'Anwesend'
+    presenceReason = 'Mindestens eine Person ist laut Schichtplan zu Hause'
   } else if (activeWindow.durationMin < heating.minSetbackDurationMin) {
-    heatingStatus = 'Komfort'
-    heatingReason = `Kurze Leerphase (${activeWindow.durationMin} Min. < ${heating.minSetbackDurationMin} Min. Schwelle) → Durchheizen`
+    presenceStatus = 'Anwesend'
+    presenceReason = `Kurze Leerphase (${activeWindow.durationMin} Min. < ${heating.minSetbackDurationMin} Min. Schwelle) → bleibt anwesend`
   } else if (
     heating.preheatLeadMin > 0 &&
     minutesUntilReturn !== null &&
     minutesUntilReturn <= heating.preheatLeadMin
   ) {
-    heatingStatus = 'Wiederaufheizen'
-    heatingReason = `Geplante Rückkehr in ${minutesUntilReturn} Min. (≤ ${heating.preheatLeadMin} Min. Vorheizzeit)`
+    presenceStatus = 'Rueckkehr_bald'
+    presenceReason = `Geplante Rückkehr in ${minutesUntilReturn} Min. (≤ ${heating.preheatLeadMin} Min. Vorlaufzeit)`
   } else if (
     activeWindow.isVacation ||
     activeWindow.durationMin >= heating.vacationThresholdHours * 60
   ) {
-    heatingStatus = 'Urlaub_abwesend'
-    heatingReason = `Längere Abwesenheit / Urlaub (≥ ${heating.vacationThresholdHours} Std.)`
+    presenceStatus = 'Urlaub_abwesend'
+    presenceReason = `Längere Abwesenheit / Urlaub (≥ ${heating.vacationThresholdHours} Std.)`
   } else {
-    heatingStatus = 'Absenkung'
-    heatingReason = `Haus geplant leer (Gesamtdauer ${activeWindow.durationMin} Min., Rückkehr in ${minutesUntilReturn} Min.)`
+    presenceStatus = 'Abwesend'
+    presenceReason = `Haus geplant leer (Gesamtdauer ${activeWindow.durationMin} Min., Rückkehr in ${minutesUntilReturn} Min.)`
   }
 
   return {
@@ -299,8 +299,8 @@ export function computeStage2Snapshot(input: ComputeStage2Input): Stage2Presence
     isPlannedEmptyNow,
     isAnyoneRealHome,
     realPresenceOverrideActive,
-    heatingStatus,
-    heatingReason,
+    presenceStatus,
+    presenceReason,
     nextDepartureIso,
     nextReturnIso,
     minutesUntilDeparture,

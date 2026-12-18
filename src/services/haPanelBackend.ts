@@ -16,6 +16,8 @@ import type { HAPanelBridge, HAPanelRawState } from './haPanelBridge'
 
 interface HAPanelStatusWSResponse {
   status?: {
+    presence_status?: string
+    presence_reason?: string
     heating_status?: string
     heating_reason?: string
     is_planned_empty_now?: boolean
@@ -24,6 +26,20 @@ interface HAPanelStatusWSResponse {
     next_return?: string | null
     current_or_next_duration_min?: number
   } | null
+}
+
+function normalizePresenceStatus(raw?: string): string | undefined {
+  if (!raw) return undefined
+  switch (raw) {
+    case 'Komfort':
+      return 'Anwesend'
+    case 'Absenkung':
+      return 'Abwesend'
+    case 'Wiederaufheizen':
+      return 'Rueckkehr_bald'
+    default:
+      return raw
+  }
 }
 
 function findFirstEntity(
@@ -60,7 +76,6 @@ export class HAPanelBackend implements CalendarBackend {
 
       const calendars: HADiscoveredEntity[] = []
       const persons: HADiscoveredEntity[] = []
-      const climates: HADiscoveredEntity[] = []
 
       for (const item of states) {
         if (item.entity_id.startsWith('calendar.')) {
@@ -78,19 +93,11 @@ export class HAPanelBackend implements CalendarBackend {
             friendlyName: item.attributes?.friendly_name ?? item.entity_id,
             state: item.state,
           })
-        } else if (item.entity_id.startsWith('climate.')) {
-          climates.push({
-            entityId: item.entity_id,
-            domain: 'climate',
-            friendlyName: item.attributes?.friendly_name ?? item.entity_id,
-            state: item.state,
-          })
         }
       }
 
       calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
       persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
-      climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
 
       return {
         ok: true,
@@ -99,7 +106,7 @@ export class HAPanelBackend implements CalendarBackend {
         timeZone: haCfg?.time_zone,
         calendars,
         persons,
-        climates,
+        climates: [],
       }
     } catch (err) {
       return {
@@ -116,20 +123,10 @@ export class HAPanelBackend implements CalendarBackend {
     await this.bridge.waitForHass()
     const states = this.bridge.getStates()
     const byId = new Map<string, HAPanelRawState>()
-    const climates: HADiscoveredEntity[] = []
 
     for (const item of states) {
       byId.set(item.entity_id, item)
-      if (item.entity_id.startsWith('climate.')) {
-        climates.push({
-          entityId: item.entity_id,
-          domain: 'climate',
-          friendlyName: item.attributes?.friendly_name ?? item.entity_id,
-          state: item.state,
-        })
-      }
     }
-    climates.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
 
     const personStates: Record<string, string> = {}
     for (const pid of personEntityIds) {
@@ -138,9 +135,9 @@ export class HAPanelBackend implements CalendarBackend {
       }
     }
 
-    const heatingSensor = findFirstEntity(byId, [
+    const presenceSensor = findFirstEntity(byId, [
+      'sensor.schichtplan_presence_status',
       'sensor.schichtplan_heating_comfort_status',
-      'sensor.schichtplan_heizung_komfort_status',
     ])
     const plannedEmptySensor = findFirstEntity(byId, [
       'binary_sensor.schichtplan_house_planned_empty',
@@ -174,8 +171,10 @@ export class HAPanelBackend implements CalendarBackend {
     }
 
     const haSensors: Stage2HASensorStates = {
-      installedInHA: Boolean(wsStatus || heatingSensor || plannedEmptySensor),
-      heatingStatus: wsStatus?.heating_status ?? heatingSensor?.state,
+      installedInHA: Boolean(wsStatus || presenceSensor || plannedEmptySensor),
+      presenceStatus: normalizePresenceStatus(
+        wsStatus?.presence_status ?? wsStatus?.heating_status ?? presenceSensor?.state,
+      ),
       plannedEmpty:
         wsStatus?.is_planned_empty_now !== undefined
           ? wsStatus.is_planned_empty_now
@@ -194,12 +193,15 @@ export class HAPanelBackend implements CalendarBackend {
         wsStatus?.current_or_next_duration_min !== undefined
           ? String(wsStatus.current_or_next_duration_min)
           : durationSensor?.state,
-      reason: wsStatus?.heating_reason ?? heatingSensor?.attributes?.grund,
+      reason:
+        wsStatus?.presence_reason ??
+        wsStatus?.heating_reason ??
+        presenceSensor?.attributes?.grund,
     }
 
     return {
       personStates,
-      climates,
+      climates: [],
       haSensors,
     }
   }

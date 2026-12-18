@@ -21,11 +21,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     DOMAIN,
-    HEATING_STATUS_OPTIONS,
-    STATUS_ABSENKUNG,
-    STATUS_KOMFORT,
+    PRESENCE_STATUS_OPTIONS,
+    STATUS_ABWESEND,
+    STATUS_ANWESEND,
+    STATUS_RUECKKEHR_BALD,
     STATUS_URLAUB_ABWESEND,
-    STATUS_WIEDERAUFHEIZEN,
     VERSION,
 )
 from .coordinator import SchichtPlanCoordinator
@@ -33,15 +33,15 @@ from .engine import Stage2Evaluation
 
 
 def _status_icon(data: Stage2Evaluation) -> str:
-    if data.heating_status == STATUS_KOMFORT:
-        return "mdi:home-thermometer"
-    if data.heating_status == STATUS_WIEDERAUFHEIZEN:
-        return "mdi:radiator"
-    if data.heating_status == STATUS_URLAUB_ABWESEND:
+    if data.presence_status == STATUS_ANWESEND:
+        return "mdi:home-account"
+    if data.presence_status == STATUS_RUECKKEHR_BALD:
+        return "mdi:home-clock"
+    if data.presence_status == STATUS_URLAUB_ABWESEND:
         return "mdi:airplane"
-    if data.heating_status == STATUS_ABSENKUNG:
-        return "mdi:leaf"
-    return "mdi:home-thermometer"
+    if data.presence_status == STATUS_ABWESEND:
+        return "mdi:home-export-outline"
+    return "mdi:home-account"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,24 +55,24 @@ class SchichtPlanSensorDescription(SensorEntityDescription):
 
 SENSOR_DESCRIPTIONS: tuple[SchichtPlanSensorDescription, ...] = (
     SchichtPlanSensorDescription(
-        key="heating_comfort_status",
-        translation_key="heating_comfort_status",
+        key="presence_status",
+        translation_key="presence_status",
         device_class=SensorDeviceClass.ENUM,
-        options=HEATING_STATUS_OPTIONS,
-        value_fn=lambda d: d.heating_status,
+        options=PRESENCE_STATUS_OPTIONS,
+        value_fn=lambda d: d.presence_status,
         icon_fn=_status_icon,
         attrs_fn=lambda d, coord: {
-            "grund": d.heating_reason,
+            "grund": d.presence_reason,
             "reale_anwesenheit_override": d.real_presence_override_active,
             "minuten_bis_abfahrt": d.minutes_until_departure,
             "minuten_bis_rueckkehr": d.minutes_until_return,
             "leerphase_dauer_min": d.current_or_next_duration_min,
             "naechste_abfahrt": d.next_departure.isoformat() if d.next_departure else None,
             "naechste_rueckkehr": d.next_return.isoformat() if d.next_return else None,
-            "min_absenkdauer_min": coord.store.get_heating_settings(
+            "min_abwesenheitsdauer_min": coord.store.get_heating_settings(
                 coord.entry
             ).min_setback_duration_min,
-            "vorheizzeit_min": coord.store.get_heating_settings(
+            "vorlaufzeit_min": coord.store.get_heating_settings(
                 coord.entry
             ).preheat_lead_min,
             "urlaub_schwelle_std": coord.store.get_heating_settings(

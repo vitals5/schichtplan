@@ -28,8 +28,8 @@ class SchichtPlanNumberDescription(NumberEntityDescription):
 
 NUMBER_DESCRIPTIONS: tuple[SchichtPlanNumberDescription, ...] = (
     SchichtPlanNumberDescription(
-        key="min_setback_duration",
-        translation_key="min_setback_duration",
+        key="min_absence_duration",
+        translation_key="min_absence_duration",
         entity_category=EntityCategory.CONFIG,
         mode=NumberMode.BOX,
         native_min_value=15,
@@ -41,15 +41,15 @@ NUMBER_DESCRIPTIONS: tuple[SchichtPlanNumberDescription, ...] = (
         get_fn=lambda s: float(s.min_setback_duration_min),
     ),
     SchichtPlanNumberDescription(
-        key="preheat_lead_time",
-        translation_key="preheat_lead_time",
+        key="return_lead_time",
+        translation_key="return_lead_time",
         entity_category=EntityCategory.CONFIG,
         mode=NumberMode.BOX,
         native_min_value=0,
         native_max_value=240,
         native_step=5,
         native_unit_of_measurement=UnitOfTime.MINUTES,
-        icon="mdi:heat-wave",
+        icon="mdi:clock-start",
         storage_field="preheatLeadMin",
         get_fn=lambda s: float(s.preheat_lead_min),
     ),

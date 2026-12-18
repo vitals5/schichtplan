@@ -7,8 +7,8 @@
         "data": {
           "calendars": "Schicht-Kalender (calendar.*)",
           "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
-          "min_setback_duration_min": "Min. Absenkdauer (Min.)",
-          "preheat_lead_min": "Vorheizzeit vor Rückkehr (Min.)",
+          "min_setback_duration_min": "Min. Abwesenheitsdauer (Min.)",
+          "preheat_lead_min": "Vorlaufzeit vor Rückkehr (Min.)",
           "vacation_threshold_hours": "Urlaub-Schwelle (Std.)",
           "forecast_horizon_hours": "Prognose-Horizont (Std.)",
           "show_sidebar": "SchichtPlan in der Home Assistant Seitenleiste anzeigen",
@@ -17,8 +17,8 @@
         "data_description": {
           "calendars": "Alle local_calendar-Entitäten des Haushalts. Zusätzliche Zuordnungen lassen sich jederzeit direkt in der Seitenleiste anpassen.",
           "persons": "Reale Anwesenheit (home) überstimmt den geplanten Status sofort.",
-          "min_setback_duration_min": "Kürzere Leerphasen bleiben auf Komfort (Durchheiz-Schutz).",
-          "preheat_lead_min": "Wechselt so viele Minuten vor der geplanten Rückkehr auf Wiederaufheizen."
+          "min_setback_duration_min": "Kürzere Leerphasen gelten noch als anwesend (Schutz vor kurzem Umschalten).",
+          "preheat_lead_min": "Wechselt so viele Minuten vor der geplanten Rückkehr auf den Status Rueckkehr_bald."
         }
       }
     },
@@ -30,12 +30,12 @@
     "step": {
       "init": {
         "title": "SchichtPlan Einstellungen",
-        "description": "Kalender, Personen und Schwellenwerte für die Präsenz- und Komfort-Logik anpassen.",
+        "description": "Kalender, Personen und Schwellenwerte für die Präsenz-Logik anpassen.",
         "data": {
           "calendars": "Schicht-Kalender (calendar.*)",
           "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
-          "min_setback_duration_min": "Min. Absenkdauer (Min.)",
-          "preheat_lead_min": "Vorheizzeit vor Rückkehr (Min.)",
+          "min_setback_duration_min": "Min. Abwesenheitsdauer (Min.)",
+          "preheat_lead_min": "Vorlaufzeit vor Rückkehr (Min.)",
           "vacation_threshold_hours": "Urlaub-Schwelle (Std.)",
           "forecast_horizon_hours": "Prognose-Horizont (Std.)",
           "show_sidebar": "SchichtPlan in der Home Assistant Seitenleiste anzeigen",
@@ -54,8 +54,8 @@
       }
     },
     "sensor": {
-      "heating_comfort_status": {
-        "name": "Heizung Komfort-Status"
+      "presence_status": {
+        "name": "Präsenz-Status"
       },
       "next_departure": {
         "name": "Nächste Abfahrt"
@@ -68,11 +68,11 @@
       }
     },
     "number": {
-      "min_setback_duration": {
-        "name": "Min. Absenkdauer"
+      "min_absence_duration": {
+        "name": "Min. Abwesenheitsdauer"
       },
-      "preheat_lead_time": {
-        "name": "Vorheizzeit"
+      "return_lead_time": {
+        "name": "Vorlaufzeit vor Rückkehr"
       },
       "vacation_threshold": {
         "name": "Urlaub-Schwelle"

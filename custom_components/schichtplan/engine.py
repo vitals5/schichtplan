@@ -1,4 +1,4 @@
-"""Pure Python Stage 2 presence & comfort-status evaluation engine for SchichtPlan."""
+"""Pure Python presence & occupancy evaluation engine for SchichtPlan."""
 
 from __future__ import annotations
 
@@ -14,16 +14,16 @@ from .const import (
     DEFAULT_MIN_SETBACK_MIN,
     DEFAULT_PREHEAT_LEAD_MIN,
     DEFAULT_VACATION_HOURS,
-    STATUS_ABSENKUNG,
-    STATUS_KOMFORT,
+    STATUS_ABWESEND,
+    STATUS_ANWESEND,
+    STATUS_RUECKKEHR_BALD,
     STATUS_URLAUB_ABWESEND,
-    STATUS_WIEDERAUFHEIZEN,
 )
 
 
 @dataclass(slots=True)
 class HeatingSettings:
-    """Threshold configuration governing comfort state transitions."""
+    """Threshold configuration governing presence state transitions."""
 
     min_setback_duration_min: int = DEFAULT_MIN_SETBACK_MIN
     preheat_lead_min: int = DEFAULT_PREHEAT_LEAD_MIN
@@ -53,14 +53,14 @@ class EmptyPhaseWindow:
 
 @dataclass(slots=True)
 class Stage2Evaluation:
-    """Complete household occupancy forecast and comfort status snapshot."""
+    """Complete household occupancy forecast and presence status snapshot."""
 
     evaluated_at: datetime
     is_planned_empty_now: bool
     is_anyone_real_home: bool
     real_presence_override_active: bool
-    heating_status: str
-    heating_reason: str
+    presence_status: str
+    presence_reason: str
     next_departure: datetime | None
     next_return: datetime | None
     minutes_until_departure: int | None
@@ -79,8 +79,8 @@ class Stage2Evaluation:
             "is_planned_empty_now": self.is_planned_empty_now,
             "is_anyone_real_home": self.is_anyone_real_home,
             "real_presence_override_active": self.real_presence_override_active,
-            "heating_status": self.heating_status,
-            "heating_reason": self.heating_reason,
+            "presence_status": self.presence_status,
+            "presence_reason": self.presence_reason,
             "next_departure": self.next_departure.isoformat() if self.next_departure else None,
             "next_return": self.next_return.isoformat() if self.next_return else None,
             "minutes_until_departure": self.minutes_until_departure,
@@ -276,7 +276,7 @@ def evaluate_household_presence(
     settings: HeatingSettings,
     tz: ZoneInfo,
 ) -> Stage2Evaluation:
-    """Evaluate continuous lookahead occupancy & heating comfort state across calendars."""
+    """Evaluate continuous lookahead occupancy & presence status across calendars."""
     now_local = now.replace(tzinfo=tz) if now.tzinfo is None else now.astimezone(tz)
     now_ts = now_local.timestamp()
     lookback_hours = max(24, settings.vacation_threshold_hours)
@@ -298,8 +298,8 @@ def evaluate_household_presence(
             is_planned_empty_now=False,
             is_anyone_real_home=is_anyone_real_home,
             real_presence_override_active=False,
-            heating_status=STATUS_KOMFORT,
-            heating_reason=reason,
+            presence_status=STATUS_ANWESEND,
+            presence_reason=reason,
             next_departure=None,
             next_return=None,
             minutes_until_departure=None,
@@ -418,42 +418,42 @@ def evaluate_household_presence(
     real_presence_override_active = is_anyone_real_home and is_planned_empty_now
 
     if is_anyone_real_home:
-        heating_status = STATUS_KOMFORT
-        heating_reason = (
+        presence_status = STATUS_ANWESEND
+        presence_reason = (
             "Reale Anwesenheit überstimmt Planung (mind. 1 person.* = home)"
             if is_planned_empty_now
             else "Mindestens eine Person ist real zu Hause (person.* = home)"
         )
     elif active_window is None:
-        heating_status = STATUS_KOMFORT
-        heating_reason = "Mindestens eine Person ist laut Schichtplan zu Hause"
+        presence_status = STATUS_ANWESEND
+        presence_reason = "Mindestens eine Person ist laut Schichtplan zu Hause"
     elif active_window.duration_min < settings.min_setback_duration_min:
-        heating_status = STATUS_KOMFORT
-        heating_reason = (
+        presence_status = STATUS_ANWESEND
+        presence_reason = (
             f"Kurze Leerphase ({active_window.duration_min} Min. < "
-            f"{settings.min_setback_duration_min} Min. Schwelle) → Durchheizen"
+            f"{settings.min_setback_duration_min} Min. Schwelle) → bleibt anwesend"
         )
     elif (
         settings.preheat_lead_min > 0
         and minutes_until_return is not None
         and minutes_until_return <= settings.preheat_lead_min
     ):
-        heating_status = STATUS_WIEDERAUFHEIZEN
-        heating_reason = (
+        presence_status = STATUS_RUECKKEHR_BALD
+        presence_reason = (
             f"Geplante Rückkehr in {minutes_until_return} Min. "
-            f"(≤ {settings.preheat_lead_min} Min. Vorheizzeit)"
+            f"(≤ {settings.preheat_lead_min} Min. Vorlaufzeit)"
         )
     elif (
         active_window.is_vacation
         or active_window.duration_min >= settings.vacation_threshold_hours * 60
     ):
-        heating_status = STATUS_URLAUB_ABWESEND
-        heating_reason = (
+        presence_status = STATUS_URLAUB_ABWESEND
+        presence_reason = (
             f"Längere Abwesenheit / Urlaub (≥ {settings.vacation_threshold_hours} Std.)"
         )
     else:
-        heating_status = STATUS_ABSENKUNG
-        heating_reason = (
+        presence_status = STATUS_ABWESEND
+        presence_reason = (
             f"Haus geplant leer (Gesamtdauer {active_window.duration_min} Min., "
             f"Rückkehr in {minutes_until_return} Min.)"
         )
@@ -463,8 +463,8 @@ def evaluate_household_presence(
         is_planned_empty_now=is_planned_empty_now,
         is_anyone_real_home=is_anyone_real_home,
         real_presence_override_active=real_presence_override_active,
-        heating_status=heating_status,
-        heating_reason=heating_reason,
+        presence_status=presence_status,
+        presence_reason=presence_reason,
         next_departure=next_departure,
         next_return=next_return,
         minutes_until_departure=minutes_until_departure,

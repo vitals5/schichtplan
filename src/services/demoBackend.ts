@@ -272,26 +272,7 @@ export class DemoBackend implements CalendarBackend {
           state: pStates['person.anna'] ?? 'not_home',
         },
       ],
-      climates: [
-        {
-          entityId: 'climate.wohnzimmer',
-          domain: 'climate',
-          friendlyName: 'Wohnzimmer Thermostat',
-          state: 'heat',
-        },
-        {
-          entityId: 'climate.bad',
-          domain: 'climate',
-          friendlyName: 'Badezimmer Thermostat',
-          state: 'heat',
-        },
-        {
-          entityId: 'climate.schlafzimmer',
-          domain: 'climate',
-          friendlyName: 'Schlafzimmer Thermostat',
-          state: 'heat',
-        },
-      ],
+      climates: [],
     }
   }
 
@@ -305,26 +286,7 @@ export class DemoBackend implements CalendarBackend {
     }
     return {
       personStates,
-      climates: [
-        {
-          entityId: 'climate.wohnzimmer',
-          domain: 'climate',
-          friendlyName: 'Wohnzimmer Thermostat',
-          state: 'heat',
-        },
-        {
-          entityId: 'climate.bad',
-          domain: 'climate',
-          friendlyName: 'Badezimmer Thermostat',
-          state: 'heat',
-        },
-        {
-          entityId: 'climate.schlafzimmer',
-          domain: 'climate',
-          friendlyName: 'Schlafzimmer Thermostat',
-          state: 'heat',
-        },
-      ],
+      climates: [],
       haSensors: {
         installedInHA: false,
       },
