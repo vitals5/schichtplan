@@ -101,6 +101,13 @@ class ScrollStateBridge(
                           }
                           if (frame.contentDocument) {
                             frame.contentDocument.addEventListener('scroll', report, { passive: true, capture: true });
+                            if (!frame.contentDocument.getElementById('sp-android-standalone-style')) {
+                              var styleEl = frame.contentDocument.createElement('style');
+                              styleEl.id = 'sp-android-standalone-style';
+                              styleEl.textContent = 'button[data-testid="ha-sidebar-toggle"], button[aria-label="Home Assistant Menü öffnen"], button[aria-label="Open Home Assistant menu"] { display: none !important; }';
+                              var styleParent = frame.contentDocument.head || frame.contentDocument.documentElement;
+                              if (styleParent) styleParent.appendChild(styleEl);
+                            }
                           }
                         } catch (_e) {}
                         report();

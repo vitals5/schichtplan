@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, Clock, Home, LogOut, Plane, Sparkles } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { getPresenceStatusLabel } from '../i18n'
 import { computeHouseholdEmptyWindows } from '../utils/presenceForecast'
 import {
   addDays,
+  formatDayMonth,
   formatDurationMinutes,
-  formatGermanDayMonth,
   todayYmd,
 } from '../utils/timezone'
 
 export function PresenceForecastBar() {
-  const { config, eventsByCalendar, stage2Snapshot, setActiveTab } = useApp()
+  const { config, language, t, eventsByCalendar, stage2Snapshot, setActiveTab } = useApp()
   const [expanded, setExpanded] = useState(false)
 
   const today = useMemo(() => todayYmd(config.timeZone), [config.timeZone])
@@ -22,8 +23,9 @@ export function PresenceForecastBar() {
         config.persons,
         eventsByCalendar,
         config.timeZone,
+        language,
       ),
-    [config.persons, config.timeZone, eventsByCalendar, today],
+    [config.persons, config.timeZone, eventsByCalendar, language, today],
   )
 
   const upcoming7Days = useMemo(() => {
@@ -35,9 +37,10 @@ export function PresenceForecastBar() {
         config.persons,
         eventsByCalendar,
         config.timeZone,
+        language,
       )
     })
-  }, [config.persons, config.timeZone, eventsByCalendar, expanded, today])
+  }, [config.persons, config.timeZone, eventsByCalendar, expanded, language, today])
 
   if (config.persons.length === 0) return null
 
@@ -57,14 +60,7 @@ export function PresenceForecastBar() {
           ? 'bg-rose-600/12 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
           : 'bg-sky-600/12 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
 
-  const presencePillLabel =
-    stage2Snapshot.presenceStatus === 'Anwesend'
-      ? 'Anwesend'
-      : stage2Snapshot.presenceStatus === 'Rueckkehr_bald'
-        ? 'Rückkehr bald'
-        : stage2Snapshot.presenceStatus === 'Urlaub_abwesend'
-          ? 'Urlaub abwesend'
-          : 'Abwesend'
+  const presencePillLabel = getPresenceStatusLabel(stage2Snapshot.presenceStatus, language)
 
   const StatusIcon =
     stage2Snapshot.presenceStatus === 'Anwesend'
@@ -89,14 +85,14 @@ export function PresenceForecastBar() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
               <span className="font-semibold text-[#18181B] dark:text-[#F4F4F5]">
-                Haushalts-Prognose (inkl. Fahrzeit):
+                {t('forecast.title')}
               </span>
               <span className="font-mono text-xs tabular-nums sm:text-sm">
                 {todayForecast.formattedLabel}
               </span>
               {todayForecast.totalEmptyMin > 0 && (
                 <span className="rounded-md bg-[#18181B]/8 px-1.5 py-0.5 font-mono text-[11px] tabular-nums dark:bg-white/10">
-                  {formatDurationMinutes(todayForecast.totalEmptyMin)}
+                  {formatDurationMinutes(todayForecast.totalEmptyMin, language)}
                 </span>
               )}
             </div>
@@ -114,7 +110,7 @@ export function PresenceForecastBar() {
             <span>{presencePillLabel}</span>
             {stage2Snapshot.realPresenceOverrideActive && (
               <span className="ml-0.5 rounded bg-emerald-600 px-1 text-[9px] text-white">
-                Real
+                {t('forecast.realBadge')}
               </span>
             )}
           </button>
@@ -124,7 +120,7 @@ export function PresenceForecastBar() {
             onClick={() => setExpanded((v) => !v)}
             className="inline-flex items-center gap-1 text-xs font-medium opacity-75"
           >
-            <span className="hidden sm:inline">7-Tage-Vorschau</span>
+            <span className="hidden sm:inline">{t('forecast.preview7Days')}</span>
             {expanded ? (
               <ChevronUp className="h-4 w-4" />
             ) : (
@@ -139,7 +135,7 @@ export function PresenceForecastBar() {
           <div className="mb-2 flex items-center justify-between text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5" />
-              Präsenz-Vorschau (Schnittmenge aller Abwesenheiten mit Puffer; reale person.*-Sensoren haben in HA Vorrang)
+              {t('forecast.previewNote')}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-7">
@@ -149,19 +145,19 @@ export function PresenceForecastBar() {
                 className="rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 dark:border-[#2C3038] dark:bg-[#191B1F]"
               >
                 <div className="flex items-center justify-between text-[11px] font-semibold text-[#18181B] dark:text-[#F4F4F5]">
-                  <span>{idx === 0 ? 'Heute' : formatGermanDayMonth(day.dateStr)}</span>
+                  <span>{idx === 0 ? t('common.today') : formatDayMonth(day.dateStr, language)}</span>
                   {day.totalEmptyMin > 0 && (
                     <span className="font-mono text-[10px] text-[#0F766E] tabular-nums dark:text-teal-400">
-                      {formatDurationMinutes(day.totalEmptyMin)}
+                      {formatDurationMinutes(day.totalEmptyMin, language)}
                     </span>
                   )}
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
                   {day.windows.length === 0 ? (
-                    <span className="font-sans text-[11px] opacity-75">Zu Hause</span>
+                    <span className="font-sans text-[11px] opacity-75">{t('common.home')}</span>
                   ) : day.windows[0].isFullDay ? (
                     <span className="font-semibold text-sky-700 dark:text-sky-300">
-                      Ganztägig leer
+                      {t('forecast.emptyAllDay')}
                     </span>
                   ) : (
                     day.windows.map((w, i) => (

@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   CalendarShiftEvent,
   DayEmptyForecast,
   DayEmptyWindow,
@@ -6,7 +7,7 @@ import type {
 } from '../types'
 import {
   addDays,
-  formatGermanDayMonth,
+  formatDayMonth,
   isoToZonedParts,
   zonedDateTimeToIso,
 } from './timezone'
@@ -137,6 +138,7 @@ export function computeHouseholdEmptyWindows(
   persons: HouseholdPerson[],
   eventsByCalendar: Record<string, CalendarShiftEvent[]>,
   timeZone: string,
+  lang: AppLanguage = 'de',
 ): DayEmptyForecast {
   if (persons.length === 0) {
     return {
@@ -144,7 +146,7 @@ export function computeHouseholdEmptyWindows(
       status: 'no_persons',
       windows: [],
       totalEmptyMin: 0,
-      formattedLabel: 'Keine Personen konfiguriert',
+      formattedLabel: lang === 'en' ? 'No persons configured' : 'Keine Personen konfiguriert',
     }
   }
 
@@ -188,7 +190,7 @@ export function computeHouseholdEmptyWindows(
     })
 
   const totalEmptyMin = windows.reduce((acc, w) => acc + w.durationMin, 0)
-  const dayLabel = formatGermanDayMonth(dateStr)
+  const dayLabel = formatDayMonth(dateStr, lang)
 
   if (windows.length === 0) {
     return {
@@ -196,7 +198,10 @@ export function computeHouseholdEmptyWindows(
       status: 'always_home',
       windows: [],
       totalEmptyMin: 0,
-      formattedLabel: `${dayLabel}: Mind. 1 Person zu Hause`,
+      formattedLabel:
+        lang === 'en'
+          ? `${dayLabel}: At least 1 person home`
+          : `${dayLabel}: Mind. 1 Person zu Hause`,
     }
   }
 
@@ -206,7 +211,10 @@ export function computeHouseholdEmptyWindows(
       status: 'empty_full',
       windows,
       totalEmptyMin,
-      formattedLabel: `${dayLabel}: Ganztägig voraussichtlich leer`,
+      formattedLabel:
+        lang === 'en'
+          ? `${dayLabel}: Expected empty all day`
+          : `${dayLabel}: Ganztägig voraussichtlich leer`,
     }
   }
 
@@ -216,6 +224,9 @@ export function computeHouseholdEmptyWindows(
     status: 'empty_partial',
     windows,
     totalEmptyMin,
-    formattedLabel: `Haus leer ${dayLabel.split(' ')[0]} ${rangeText}`,
+    formattedLabel:
+      lang === 'en'
+        ? `House empty ${dayLabel.split(' ')[0]} ${rangeText}`
+        : `Haus leer ${dayLabel.split(' ')[0]} ${rangeText}`,
   }
 }

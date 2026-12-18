@@ -107,64 +107,10 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Companion App Status Card -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/companionStatusCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardBackgroundColor="@color/sp_surface"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/sp_outline_variant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="top"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
-
-                    <ImageView
-                        android:id="@+id/companionStatusIcon"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:layout_marginTop="2dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_check_circle"
-                        app:tint="@color/sp_success" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/companionStatusTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textAppearance="?attr/textAppearanceTitleSmall"
-                            android:textColor="@color/sp_on_surface"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/companionStatusSubtitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="@color/sp_on_surface_variant" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
             <!-- Connection Card -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/sp_surface"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
@@ -260,26 +206,6 @@
                         android:layout_marginTop="10dp">
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
-                            android:id="@+id/radioCompanionMode"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="2dp"
-                            android:text="@string/settings_mode_companion_title"
-                            android:textAppearance="?attr/textAppearanceBodyMedium"
-                            android:textColor="@color/sp_on_surface"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="32dp"
-                            android:layout_marginBottom="10dp"
-                            android:text="@string/settings_mode_companion_desc"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="@color/sp_on_surface_variant" />
-
-                        <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/radioWebViewMode"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -294,10 +220,56 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="32dp"
+                            android:layout_marginBottom="10dp"
                             android:text="@string/settings_mode_webview_desc"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="@color/sp_on_surface_variant" />
+
+                        <com.google.android.material.radiobutton.MaterialRadioButton
+                            android:id="@+id/radioCompanionMode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="2dp"
+                            android:text="@string/settings_mode_companion_title"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="@color/sp_on_surface"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="32dp"
+                            android:text="@string/settings_mode_companion_desc"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="@color/sp_on_surface_variant" />
                     </RadioGroup>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="32dp"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/companionStatusIcon"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_check_circle"
+                            app:tint="@color/sp_success" />
+
+                        <TextView
+                            android:id="@+id/companionStatusSubtitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:textAppearance="?attr/textAppearanceLabelSmall"
+                            android:textColor="@color/sp_on_surface_variant" />
+                    </LinearLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/companionServerInputLayout"

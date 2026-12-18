@@ -1,77 +1,67 @@
-# SchichtPlan Android-App
+# SchichtPlan Android App
 
-Schlanke native Android-Wrapper-App (`minSdk 26`, `targetSdk 35`) für das integrierte Home-Assistant-Subpanel (`/schichtplan`) der Integration **SchichtPlan**.
+A lightweight native Kotlin Android wrapper (`minSdk 26`, `targetSdk 35`) that runs the Home Assistant **SchichtPlan** subpanel (`/schichtplan`) as a standalone fullscreen app.
 
-## Funktionsweise (2-stufiges Startkonzept)
+## Key Features
 
-1. **Modus A — Home Assistant Companion App (Standard, `COMPANION_WITH_FALLBACK`):**
-   - Prüft über `<queries>` / `PackageManager`, ob `io.homeassistant.companion.android` (oder `.minimal`) installiert ist.
-   - Startet das Subpanel direkt per Deep Link (`homeassistant://navigate/schichtplan`, optional mit `?server=<Name>`), sodass die bestehende Sitzung, Biometrie und Push-Konfiguration der Companion App ohne doppelten Login genutzt werden.
-   - Fehlt die Companion App, fällt die App automatisch auf Modus B zurück.
+- **Embedded WebView (default & recommended)** — Runs as its own app with persistent cookies/session storage and a one-time Home Assistant login. No separate hosting or CORS configuration required.
+- **Clean standalone chrome** — Identifies itself to the subpanel (`SchichtPlanAndroidApp` user-agent token plus shadow-DOM CSS fallback) so the Home Assistant sidebar hamburger button is hidden in the standalone app while remaining visible in normal browser/HA panel sessions.
+- **Optional Companion App shortcut** — Optionally launches `/schichtplan` directly inside the official Home Assistant Companion App (`io.homeassistant.companion.android`) without a second login.
+- **Smart startup routing** — Remembers the last working connection route and opens directly on subsequent launches. The connection/setup screen only appears on first start or after a connection error.
+- **Bilingual UI (English & German)** — English default resources (`values/strings.xml`) with complete German localization (`values-de/strings.xml`) and Android 13+ per-app language support (`res/xml/locales_config.xml`).
+- **Pull-to-refresh & quick menu** — Long-press near the top edge, tap with three fingers, or long-press the app launcher icon for reload, settings, panel home, or "Open in Companion App".
+- **Security by default**:
+  - HTTPS enforced (`usesCleartextTraffic="false"`).
+  - Strict SSL/TLS handling (`onReceivedSslError` cancels and displays a localized error screen; never bypasses certificate checks).
+  - `android:allowBackup="false"` prevents cloud backup of session cookies.
+  - WebView debugging disabled in release builds.
+  - No access tokens stored or embedded in the APK.
 
-2. **Modus B — Eingebettete Vollbild-WebView (`WEBVIEW_ONLY` / Fallback):**
-   - Lädt `https://<ha-host>/schichtplan` direkt Same-Origin ohne Browser-Adressleiste und ohne CORS-Konfiguration in Home Assistant.
-   - Persistente Cookies (`CookieManager`) und `localStorage`/`sessionStorage` (`domStorageEnabled = true`) erhalten die Home-Assistant-Anmeldung über App-Neustarts hinweg.
-   - Unterstützt Edge-to-Edge (`WindowInsets`), Pull-to-Refresh (ohne Scroll-Konflikt), Zurück-Navigation innerhalb der WebView-Historie, Dateiuploads, `DownloadManager`-Downloads und eine deutsche Offline-/Fehleransicht.
+## Requirements
 
-## Sicherheitskonzept
+- Android 8.0+ (API 26)
+- JDK 17
+- Android SDK Platform 35 & Build Tools 35.0.1
+- A Home Assistant instance reachable via **HTTPS** with the [SchichtPlan integration](../README.md) installed
 
-- **Nur HTTPS:** `android:usesCleartextTraffic="false"` sowie `network_security_config.xml` erlauben ausschließlich HTTPS-Verbindungen mit System-Trust-Store; `http://`-URLs werden abgewiesen.
-- **Keine SSL-Umgehung:** `onReceivedSslError` ruft immer `handler.cancel()` auf und zeigt eine verständliche deutsche Zertifikats-Fehlermeldung.
-- **Kein Cloud-Backup sensibler Sitzungsdaten:** `android:allowBackup="false"` plus explizite `backup_rules.xml` / `data_extraction_rules.xml`.
-- **Kein WebView-Debugging in Release-Builds:** `WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)`.
-- **Keine Long-Lived Access Tokens im APK:** Authentifizierung läuft ausschließlich über die Companion App oder den regulären Home-Assistant-Login.
+## Local Build & Tests
 
-## Bedienung im Vollbildmodus
+1. Create `android/local.properties` (gitignored):
+   ```properties
+   sdk.dir=/path/to/Android/Sdk
+   ```
+2. Run JVM unit tests, lint checks, and debug build:
+   ```bash
+   cd android
+   ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+   ```
 
-Da im Vollbildmodus keine App-Leiste sichtbar ist, erreichst du Einstellungen und Reload jederzeit über drei Wege:
-- **Langer Druck auf den oberen Bildschirmrand** (unauffälliger Griff in der Mitte oben)
-- **Drei-Finger-Tipp** irgendwo auf den Bildschirm
-- **Langer Druck auf das App-Icon** am Android-Startbildschirm (*App-Einstellungen öffnen*)
+## Signed Release Build
 
-## Build & Konfiguration
-
-### Standardwerte zur Build-Zeit injizieren
-
-Standardmäßig sind `DEFAULT_HA_BASE_URL = ""`, `DEFAULT_PANEL_PATH = "/schichtplan"` und `DEFAULT_LAUNCH_MODE = "COMPANION_WITH_FALLBACK"` gesetzt (beim ersten Start öffnet sich der Einrichtungsbildschirm).
-
-Für vorgefertigte Verteilungs-APKs lassen sich die Defaults per Gradle-Properties oder `android/local.properties` überschreiben:
-
-```bash
-./gradlew assembleRelease \
-  -PHA_BASE_URL=https://ha.deine-domain.de \
-  -PHA_PANEL_PATH=/schichtplan \
-  -PHA_LAUNCH_MODE=COMPANION_WITH_FALLBACK
-```
-
-Alternativ in `android/local.properties` (wird nicht versioniert):
+Keep your release keystore **outside** the repository and create `android/keystore.properties` (gitignored):
 
 ```properties
-sdk.dir=/pfad/zum/Android/Sdk
-ha.baseUrl=https://ha.deine-domain.de
-ha.panelPath=/schichtplan
-ha.launchMode=COMPANION_WITH_FALLBACK
+storeFile=/path/to/schichtplan-release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=schichtplan
+keyPassword=YOUR_KEY_PASSWORD
 ```
 
-### Tests, Lint & APK bauen
+Then build and verify the signed APK:
 
 ```bash
 cd android
-./gradlew testDebugUnitTest
-./gradlew lintDebug
-./gradlew assembleDebug
-./gradlew assembleRelease
+./gradlew assembleRelease --no-daemon
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-### Release-Signierung
+Prebuilt signed APKs are published on [GitHub Releases](https://github.com/vitals5/schichtplan-pwa/releases/latest).
 
-Für signierte Release-APKs (`assembleRelease`) kann `android/keystore.properties` (gitignored) angelegt oder über Environment-/Gradle-Variablen (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) konfiguriert werden:
+## Optional Build-Time Defaults
 
-```properties
-storeFile=/pfad/zu/schichtplan-release.jks
-storePassword=...
-keyAlias=schichtplan
-keyPassword=...
-```
+Default connection values can be supplied via Gradle properties (`-P...`) or `local.properties`:
 
-> **Hinweis:** Bewahre den Release-Keystore (`/config/schichtplan-release.jks` bzw. deinen eigenen Keystore) und das Passwort sicher außerhalb des Git-Repositories auf – spätere App-Updates lassen sich auf Android nur mit demselben Signaturschlüssel installieren.
+- `DEFAULT_HA_BASE_URL` (e.g. `https://ha.example.com`)
+- `DEFAULT_PANEL_PATH` (default: `/schichtplan`)
+- `DEFAULT_LAUNCH_MODE` (`WEBVIEW_ONLY` default, or `COMPANION_WITH_FALLBACK`)
+- `DEFAULT_COMPANION_SERVER_NAME` (optional Companion multi-server selector)

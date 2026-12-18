@@ -49,7 +49,7 @@ class SettingsActivity : AppCompatActivity() {
 
         setupToolbar()
         bindConnectionErrorBanner()
-        bindCompanionStatusCard()
+        bindCompanionStatusHint()
         populateForm()
         setupListeners()
         binding.versionFooter.text = getString(R.string.settings_version_format, BuildConfig.VERSION_NAME)
@@ -157,23 +157,22 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindCompanionStatusCard() {
+    private fun bindCompanionStatusHint() {
         val pkg = installedCompanionPackage
         if (pkg != null) {
             binding.companionStatusIcon.setImageResource(R.drawable.ic_check_circle)
             binding.companionStatusIcon.setColorFilter(
                 ContextCompat.getColor(this, R.color.sp_success),
             )
-            binding.companionStatusTitle.text = getString(R.string.settings_companion_detected_title)
             binding.companionStatusSubtitle.text =
-                getString(R.string.settings_companion_detected_desc, pkg)
+                getString(R.string.settings_companion_status_detected, pkg)
         } else {
             binding.companionStatusIcon.setImageResource(R.drawable.ic_info)
             binding.companionStatusIcon.setColorFilter(
                 ContextCompat.getColor(this, R.color.sp_on_surface_variant),
             )
-            binding.companionStatusTitle.text = getString(R.string.settings_companion_missing_title)
-            binding.companionStatusSubtitle.text = getString(R.string.settings_companion_missing_desc)
+            binding.companionStatusSubtitle.text =
+                getString(R.string.settings_companion_status_missing)
         }
     }
 
@@ -183,10 +182,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.panelPathEditText.setText(current.panelPath)
         binding.companionServerEditText.setText(current.companionServerName)
 
-        if (current.launchMode == LaunchMode.WEBVIEW_ONLY) {
-            binding.radioWebViewMode.isChecked = true
-        } else {
+        if (current.launchMode == LaunchMode.COMPANION_WITH_FALLBACK) {
             binding.radioCompanionMode.isChecked = true
+        } else {
+            binding.radioWebViewMode.isChecked = true
         }
         updateModeDependentUi()
     }

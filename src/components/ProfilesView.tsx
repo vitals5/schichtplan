@@ -4,27 +4,19 @@ import { useApp } from '../context/AppContext'
 import { inferProfileCategory, PROFILE_COLOR_SWATCHES } from '../data/defaults'
 import type { ShiftProfile, ShiftProfileCategory } from '../types'
 import { hexToRgba } from '../utils/colors'
+import { getProfileCategoryLabel } from '../i18n'
 import { isNightShiftTimes } from '../utils/timezone'
-import { formatHoursDe, round2 } from '../utils/workStats'
+import { formatHours, round2 } from '../utils/workStats'
 import { NumberInput } from './NumberInput'
 
-const CATEGORY_OPTIONS: Array<{ value: ShiftProfileCategory; label: string }> = [
-  { value: 'work', label: 'Arbeit' },
-  { value: 'vacation', label: 'Urlaub' },
-  { value: 'sick', label: 'Krank' },
-  { value: 'off', label: 'Frei / Ruhetag' },
-  { value: 'comp_time', label: 'Überstundenabbau (ZA)' },
-  { value: 'special_leave', label: 'Sonderurlaub' },
+const CATEGORY_VALUES: ShiftProfileCategory[] = [
+  'work',
+  'vacation',
+  'sick',
+  'off',
+  'comp_time',
+  'special_leave',
 ]
-
-const CATEGORY_LABELS: Record<ShiftProfileCategory, string> = {
-  work: 'Arbeit',
-  vacation: 'Urlaub',
-  sick: 'Krank',
-  off: 'Frei / Ruhetag',
-  comp_time: 'Überstundenabbau',
-  special_leave: 'Sonderurlaub',
-}
 
 function calcProfileNetHours(
   startTime?: string,
@@ -61,7 +53,7 @@ function createBlankProfile(): ShiftProfile {
 }
 
 export function ProfilesView() {
-  const { config, upsertProfile, deleteProfile, addToast } = useApp()
+  const { config, language, t, upsertProfile, deleteProfile, addToast } = useApp()
   const [editing, setEditing] = useState<ShiftProfile | null>(null)
   const [isNew, setIsNew] = useState(false)
 
@@ -85,7 +77,7 @@ export function ProfilesView() {
     const name = editing.name.trim()
     const shortCode = editing.shortCode.trim().toUpperCase().slice(0, 3)
     if (!name || !shortCode) {
-      addToast('error', 'Bitte Name und Kürzel (1–3 Zeichen) angeben.')
+      addToast('error', t('profiles.validationError'))
       return
     }
     const night = editing.isAllDay
@@ -107,7 +99,7 @@ export function ProfilesView() {
       startTime: editing.isAllDay ? undefined : (editing.startTime ?? '06:00'),
       endTime: editing.isAllDay ? undefined : (editing.endTime ?? '14:00'),
     })
-    addToast('success', `Profil "${name}" gespeichert.`)
+    addToast('success', t('profiles.savedToast', { name }))
     setEditing(null)
   }
 
@@ -115,9 +107,9 @@ export function ProfilesView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <div>
-          <h1 className="text-lg font-bold">Schichtprofile &amp; Vorlagen</h1>
+          <h1 className="text-lg font-bold">{t('profiles.title')}</h1>
           <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-            Definiere Arbeitszeiten, Fahrzeit-Puffer und Anwesenheits-Flag (isHomePresence) für die Präsenz-Auswertung.
+            {t('profiles.subtitle')}
           </p>
         </div>
         <button
@@ -126,7 +118,7 @@ export function ProfilesView() {
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
         >
           <Plus className="h-4 w-4" />
-          <span>Neues Profil</span>
+          <span>{t('profiles.new')}</span>
         </button>
       </div>
 
@@ -135,7 +127,7 @@ export function ProfilesView() {
         <div className="rounded-2xl border border-[#2563EB]/40 bg-[#FFFFFF] p-4 shadow-sm sm:p-5 dark:border-[#3B82F6]/40 dark:bg-[#191B1F]">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-bold">
-              {isNew ? 'Neues Schichtprofil anlegen' : `Profil bearbeiten: ${editing.name}`}
+              {isNew ? t('profiles.createTitle') : t('profiles.editTitle', { name: editing.name })}
             </h2>
             <button
               type="button"
@@ -150,19 +142,19 @@ export function ProfilesView() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Profilname
+                  {t('profiles.nameLabel')}
                 </label>
                 <input
                   type="text"
                   value={editing.name}
                   onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                  placeholder="z. B. Frühschicht, Urlaub (zu Hause)"
+                  placeholder={t('profiles.namePlaceholder')}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Kürzel (1–3 Zeichen)
+                  {t('profiles.shortCodeLabel')}
                 </label>
                 <input
                   type="text"
@@ -171,7 +163,7 @@ export function ProfilesView() {
                   onChange={(e) =>
                     setEditing({ ...editing, shortCode: e.target.value.toUpperCase() })
                   }
-                  placeholder="z. B. F"
+                  placeholder={t('profiles.shortCodePlaceholder')}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm uppercase dark:border-[#2C3038] dark:bg-[#111214]"
                 />
               </div>
@@ -180,7 +172,7 @@ export function ProfilesView() {
             {/* Color Swatches */}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                Farbe
+                {t('common.color')}
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 {PROFILE_COLOR_SWATCHES.map((hex) => (
@@ -196,7 +188,7 @@ export function ProfilesView() {
                           ? '#18181B'
                           : 'transparent',
                     }}
-                    aria-label={`Farbe ${hex}`}
+                    aria-label={t('common.colorAria', { hex })}
                   >
                     {editing.color.toUpperCase() === hex.toUpperCase() && (
                       <Check className="h-4 w-4 text-white" />
@@ -208,7 +200,7 @@ export function ProfilesView() {
                   value={editing.color}
                   onChange={(e) => setEditing({ ...editing, color: e.target.value })}
                   className="h-8 w-10 cursor-pointer rounded border border-[#E5E4DF] bg-transparent p-0.5 dark:border-[#2C3038]"
-                  aria-label="Benutzerdefinierte Hex-Farbe"
+                  aria-label={t('profiles.customColorAria')}
                 />
               </div>
             </div>
@@ -217,7 +209,7 @@ export function ProfilesView() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Profil-Kategorie (für Stunden- &amp; Urlaubskonto)
+                  {t('profiles.categoryLabel')}
                 </label>
                 <select
                   value={inferProfileCategory(editing)}
@@ -238,9 +230,9 @@ export function ProfilesView() {
                   }}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                 >
-                  {CATEGORY_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                  {CATEGORY_VALUES.map((val) => (
+                    <option key={val} value={val}>
+                      {getProfileCategoryLabel(val, language, true)}
                     </option>
                   ))}
                 </select>
@@ -249,12 +241,12 @@ export function ProfilesView() {
               {inferProfileCategory(editing) === 'vacation' && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    Urlaubs-Faktor pro Tag
+                    {t('profiles.vacationWeightLabel')}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     {[
-                      { weight: 1, label: '1,0 Tag (Ganz)' },
-                      { weight: 0.5, label: '0,5 Tag (Halb)' },
+                      { weight: 1, label: t('profiles.vacationWeightFull') },
+                      { weight: 0.5, label: t('profiles.vacationWeightHalf') },
                     ].map((opt) => {
                       const active = (editing.vacationWeight ?? 1) === opt.weight
                       return (
@@ -296,9 +288,9 @@ export function ProfilesView() {
                   className="mt-0.5 h-4 w-4 accent-[#2563EB]"
                 />
                 <div>
-                  <div className="font-bold">Ganztägiges Ereignis</div>
+                  <div className="font-bold">{t('profiles.allDayTitle')}</div>
                   <div className="text-[#71717A] dark:text-[#A1A1AA]">
-                    Für Urlaub, Frei oder Krankheit (ohne Uhrzeiten).
+                    {t('profiles.allDayDesc')}
                   </div>
                 </div>
               </label>
@@ -313,9 +305,9 @@ export function ProfilesView() {
                   className="mt-0.5 h-4 w-4 accent-[#059669]"
                 />
                 <div>
-                  <div className="font-bold">Person zu Hause (isHomePresence)</div>
+                  <div className="font-bold">{t('profiles.homePresenceTitle')}</div>
                   <div className="text-[#71717A] dark:text-[#A1A1AA]">
-                    Aktiv bei Homeoffice, Urlaub zu Hause oder Krank (Person gilt als zu Hause).
+                    {t('profiles.homePresenceDesc')}
                   </div>
                 </div>
               </label>
@@ -327,7 +319,7 @@ export function ProfilesView() {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Arbeitsbeginn
+                      {t('profiles.startTime')}
                     </label>
                     <input
                       type="time"
@@ -340,7 +332,7 @@ export function ProfilesView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Arbeitsende
+                      {t('profiles.endTime')}
                     </label>
                     <input
                       type="time"
@@ -351,7 +343,7 @@ export function ProfilesView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Pause (Min.)
+                      {t('profiles.breakMin')}
                     </label>
                     <NumberInput
                       min={0}
@@ -386,7 +378,7 @@ export function ProfilesView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Anfahrt (Min.)
+                      {t('profiles.commuteBefore')}
                     </label>
                     <NumberInput
                       min={0}
@@ -405,7 +397,7 @@ export function ProfilesView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      Rückfahrt (Min.)
+                      {t('profiles.commuteAfter')}
                     </label>
                     <NumberInput
                       min={0}
@@ -428,23 +420,23 @@ export function ProfilesView() {
                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB]/10 px-3 py-1 text-xs font-semibold text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
                     <Clock className="h-3.5 w-3.5" />
                     <span>
-                      Netto-Arbeitszeit:{' '}
-                      {formatHoursDe(
-                        calcProfileNetHours(
-                          editing.startTime,
-                          editing.endTime,
-                          editing.breakMin ?? 0,
+                      {t('profiles.netWorkTime', {
+                        hours: formatHours(
+                          calcProfileNetHours(
+                            editing.startTime,
+                            editing.endTime,
+                            editing.breakMin ?? 0,
+                          ),
+                          language,
                         ),
-                      )}
+                      })}
                     </span>
                   </span>
 
                   {isNightShiftTimes(editing.startTime, editing.endTime) && (
                     <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-3 py-1 text-xs font-medium text-[#0F766E] dark:text-teal-300">
                       <Moon className="h-3.5 w-3.5" />
-                      <span>
-                        Nachtschicht automatisch erkannt (Endzeit ≤ Startzeit → Event läuft über Mitternacht bis zum Folgetag)
-                      </span>
+                      <span>{t('profiles.nightShiftAuto')}</span>
                     </div>
                   )}
                 </div>
@@ -457,14 +449,14 @@ export function ProfilesView() {
                 onClick={() => setEditing(null)}
                 className="rounded-xl border border-[#E5E4DF] px-4 py-2 text-xs font-semibold text-[#52525B] dark:border-[#2C3038] dark:text-[#A1A1AA]"
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleSave}
                 className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
               >
-                Profil speichern
+                {t('profiles.save')}
               </button>
             </div>
           </div>
@@ -503,8 +495,8 @@ export function ProfilesView() {
                       <h3 className="text-sm font-bold">{profile.name}</h3>
                       <p className="font-mono text-xs text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
                         {profile.isAllDay
-                          ? 'Ganztägig'
-                          : `${profile.startTime} – ${profile.endTime}${isNight ? ' (+1 Tag)' : ''}`}
+                          ? t('common.allDay')
+                          : `${profile.startTime} – ${profile.endTime}${isNight ? ` (${t('common.plusOneDay')})` : ''}`}
                       </p>
                     </div>
                   </div>
@@ -513,7 +505,7 @@ export function ProfilesView() {
                     <button
                       type="button"
                       onClick={() => openEdit(profile)}
-                      aria-label={`Profil ${profile.name} bearbeiten`}
+                      aria-label={t('profiles.editAria', { name: profile.name })}
                       className="rounded-lg border border-[#E5E4DF] p-1.5 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA] dark:hover:bg-[#22252B]"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -522,9 +514,9 @@ export function ProfilesView() {
                       type="button"
                       onClick={() => {
                         deleteProfile(profile.id)
-                        addToast('info', `Profil "${profile.name}" entfernt.`)
+                        addToast('info', t('profiles.deletedToast', { name: profile.name }))
                       }}
-                      aria-label={`Profil ${profile.name} löschen`}
+                      aria-label={t('profiles.deleteAria', { name: profile.name })}
                       className="rounded-lg border border-[#E5E4DF] p-1.5 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038] dark:hover:bg-[#22252B]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -534,15 +526,17 @@ export function ProfilesView() {
 
                 <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
                   <span className="inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-medium text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
-                    {CATEGORY_LABELS[category]}
-                    {category === 'vacation' && profile.vacationWeight === 0.5 ? ' (0,5 T)' : ''}
+                    {getProfileCategoryLabel(category, language)}
+                    {category === 'vacation' && profile.vacationWeight === 0.5
+                      ? t('profiles.halfDaySuffix')
+                      : ''}
                   </span>
 
                   {!profile.isAllDay && category === 'work' && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-[#2563EB]/10 px-2 py-0.5 font-mono font-semibold text-[#2563EB] tabular-nums dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
                       <Clock className="h-3 w-3" />
-                      {formatHoursDe(netHours)}
-                      {breakMin > 0 ? ` (${breakMin}m P)` : ''}
+                      {formatHours(netHours, language)}
+                      {breakMin > 0 ? t('profiles.breakSuffix', { min: breakMin }) : ''}
                     </span>
                   )}
 
@@ -555,7 +549,7 @@ export function ProfilesView() {
                       }}
                     >
                       <Moon className="h-3 w-3" />
-                      Nachtschicht
+                      {t('common.nightShift')}
                     </span>
                   )}
 
@@ -567,7 +561,7 @@ export function ProfilesView() {
                     }`}
                   >
                     <Home className="h-3 w-3" />
-                    {profile.isHomePresence ? 'Zu Hause' : 'Abwesend'}
+                    {profile.isHomePresence ? t('common.home') : t('common.away')}
                   </span>
 
                   {!profile.isAllDay &&

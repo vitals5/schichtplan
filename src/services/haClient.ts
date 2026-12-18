@@ -1,3 +1,4 @@
+import { getActiveRuntimeLanguage, getLocaleTag, translate } from '../i18n'
 import type {
   AppConfig,
   HAConnectionTestResult,
@@ -141,16 +142,17 @@ export class HAClient implements CalendarBackend {
         ...(color ? { color } : {}),
       })
       if (!res?.calendar?.entityId) {
-        throw new HAClientError('Home Assistant hat keinen gültigen Kalender zurückgegeben.')
+        throw new HAClientError(translate(getActiveRuntimeLanguage(), 'err.invalidCalendarReturned'))
       }
       void this.triggerSensorRefresh()
       return res.calendar
     } catch (err) {
       if (isUnknownCommandError(err)) {
+        const lang = getActiveRuntimeLanguage()
         throw new HAClientError(
-          'Kalender-Erstellung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
+          translate(lang, 'err.calendarCreateRequiresIntegration'),
           undefined,
-          'Installiere oder aktualisiere die SchichtPlan Home Assistant Integration über HACS.',
+          translate(lang, 'err.calendarCreateRequiresIntegrationHint'),
         )
       }
       throw err
@@ -166,10 +168,11 @@ export class HAClient implements CalendarBackend {
       void this.triggerSensorRefresh()
     } catch (err) {
       if (isUnknownCommandError(err)) {
+        const lang = getActiveRuntimeLanguage()
         throw new HAClientError(
-          'Kalender-Löschung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
+          translate(lang, 'err.calendarDeleteRequiresIntegration'),
           undefined,
-          'Installiere oder aktualisiere die SchichtPlan Home Assistant Integration über HACS.',
+          translate(lang, 'err.calendarDeleteRequiresIntegrationHint'),
         )
       }
       throw err
@@ -181,17 +184,20 @@ export class HAClient implements CalendarBackend {
   }
 
   private async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const lang = getActiveRuntimeLanguage()
     if (!this.baseUrl) {
-      throw new HAClientError('Bitte eine Home Assistant URL angeben.')
+      throw new HAClientError(translate(lang, 'err.missingUrl'))
     }
     if (!this.accessToken) {
-      throw new HAClientError('Bitte einen Long-Lived Access Token angeben.')
+      throw new HAClientError(translate(lang, 'err.missingToken'))
     }
     if (isMixedContentBlocked(this.baseUrl)) {
       throw new HAClientError(
-        'HTTPS-App kann keine unsichere http://-Home-Assistant-URL aufrufen (Mixed Content).',
+        lang === 'en'
+          ? 'HTTPS app cannot call an insecure http:// Home Assistant URL (Mixed Content).'
+          : 'HTTPS-App kann keine unsichere http://-Home-Assistant-URL aufrufen (Mixed Content).',
         undefined,
-        'Nutze eine https://-URL für Home Assistant (z. B. Nabu Casa, Reverse Proxy oder Cloudflare Tunnel).',
+        translate(lang, 'err.httpsRequiredHint'),
       )
     }
 
@@ -207,32 +213,41 @@ export class HAClient implements CalendarBackend {
       response = await this.fetchFn(url, { ...init, headers })
     } catch (err) {
       const origin =
-        typeof window !== 'undefined' ? window.location.origin : 'https://dein-user.github.io'
+        typeof window !== 'undefined' ? window.location.origin : 'https://ha.example.com'
       throw new HAClientError(
-        err instanceof Error ? `Netzwerk-/CORS-Fehler: ${err.message}` : 'Netzwerkfehler bei HA-Anfrage',
+        err instanceof Error
+          ? translate(lang, 'err.networkCors', { message: err.message })
+          : translate(lang, 'err.networkGeneric'),
         undefined,
-        `Prüfe Erreichbarkeit und http.cors_allowed_origins (${origin}) in der configuration.yaml.`,
+        translate(lang, 'err.corsHint', { origin }),
       )
     }
 
     if (response.status === 401) {
       throw new HAClientError(
-        'Authentifizierung fehlgeschlagen (HTTP 401).',
+        lang === 'en'
+          ? 'Authentication failed (HTTP 401).'
+          : 'Authentifizierung fehlgeschlagen (HTTP 401).',
         401,
-        'Prüfe den Long-Lived Access Token deines Home Assistant Benutzers.',
+        translate(lang, 'err.authTokenHint'),
       )
     }
     if (response.status === 403) {
       throw new HAClientError(
-        'Zugriff verweigert (HTTP 403).',
+        lang === 'en' ? 'Access denied (HTTP 403).' : 'Zugriff verweigert (HTTP 403).',
         403,
-        'Prüfe Benutzerrechte und IP-Ban/CORS-Einstellungen in Home Assistant.',
+        translate(lang, 'err.forbiddenHint'),
       )
     }
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new HAClientError(
-        `Home Assistant API-Fehler (HTTP ${response.status})${text ? `: ${text.slice(0, 160)}` : ''}`,
+        text
+          ? translate(lang, 'err.apiErrorDetail', {
+              status: response.status,
+              detail: text.slice(0, 160),
+            })
+          : translate(lang, 'err.apiErrorStatus', { status: response.status }),
         response.status,
       )
     }
@@ -273,8 +288,9 @@ export class HAClient implements CalendarBackend {
         }
       }
 
-      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
-      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      const locale = getLocaleTag(getActiveRuntimeLanguage())
+      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, locale))
+      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, locale))
 
       return {
         ok: true,
@@ -301,7 +317,10 @@ export class HAClient implements CalendarBackend {
         calendars: [],
         persons: [],
         climates: [],
-        error: err instanceof Error ? err.message : 'Unbekannter Verbindungsfehler',
+        error:
+          err instanceof Error
+            ? err.message
+            : translate(getActiveRuntimeLanguage(), 'err.unknownConnectionError'),
       }
     }
   }
@@ -444,17 +463,23 @@ export class HAClient implements CalendarBackend {
             /nicht gefunden|not found/i.test(wsMsg)
           ) {
             throw new HAClientError(
-              `Kalender „${cleanId}“ wurde in Home Assistant nicht gefunden oder ist deaktiviert (HTTP 400). Bitte unter „Haushalt“ einen vorhandenen Kalender wählen oder neu anlegen.`,
+              translate(getActiveRuntimeLanguage(), 'err.calendarNotFound400', {
+                entityId: cleanId,
+              }),
               400,
               restErr instanceof HAClientError ? restErr.hint : undefined,
             )
           }
         }
       }
+      const lang = getActiveRuntimeLanguage()
       if (restErr instanceof HAClientError) {
         if (!restErr.message.includes(cleanId)) {
           throw new HAClientError(
-            `Kalender „${cleanId}“: ${restErr.message}`,
+            translate(lang, 'err.calendarError', {
+              entityId: cleanId,
+              message: restErr.message,
+            }),
             restErr.status,
             restErr.hint,
           )
@@ -463,8 +488,11 @@ export class HAClient implements CalendarBackend {
       }
       throw new HAClientError(
         restErr instanceof Error
-          ? `Kalender „${cleanId}“: ${restErr.message}`
-          : `Kalender „${cleanId}“ konnte nicht geladen werden.`,
+          ? translate(lang, 'err.calendarError', {
+              entityId: cleanId,
+              message: restErr.message,
+            })
+          : translate(lang, 'err.calendarLoadFailed', { entityId: cleanId }),
         status,
       )
     }
@@ -527,10 +555,11 @@ export class HAClient implements CalendarBackend {
     })
 
     if (!match?.uid) {
+      const lang = getActiveRuntimeLanguage()
       throw new HAClientError(
-        `Event-UID für "${existing.summary}" konnte nicht ermittelt werden.`,
+        translate(lang, 'err.eventUidMissing', { summary: existing.summary }),
         undefined,
-        'Dieser Kalender unterstützt möglicherweise keine eindeutigen UIDs für Bearbeitungen/Löschungen.',
+        translate(lang, 'err.eventUidMissingHint'),
       )
     }
 
@@ -642,7 +671,7 @@ export class HAClient implements CalendarBackend {
 
     if (!configEntityId) {
       throw new HAClientError(
-        'Kein Home-Assistant-Kalender für die Konfigurationsspeicherung verfügbar.',
+        translate(getActiveRuntimeLanguage(), 'err.noConfigCalendar'),
       )
     }
 

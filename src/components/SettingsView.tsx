@@ -15,8 +15,13 @@ import {
   Sun,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { getLocaleTag } from '../i18n'
 import { isMixedContentBlocked } from '../services/haClient'
-import type { HAConnectionTestResult, ThemePreference } from '../types'
+import type {
+  HAConnectionTestResult,
+  LanguagePreference,
+  ThemePreference,
+} from '../types'
 
 export function SettingsView() {
   const {
@@ -29,6 +34,10 @@ export function SettingsView() {
     lastSyncedAt,
     theme,
     setTheme,
+    language,
+    languagePreference,
+    setLanguagePreference,
+    t,
     updateConnection,
     connectToHomeAssistant,
     syncNow,
@@ -70,10 +79,13 @@ export function SettingsView() {
       if (res.ok) {
         addToast(
           'success',
-          `Mit Home Assistant ${res.version ?? ''} verbunden (${res.calendars.length} Kalender) — Live-Sync aktiv.`,
+          t('settings.connectedToast', {
+            version: res.version ?? '',
+            calendars: res.calendars.length,
+          }),
         )
       } else {
-        addToast('error', res.error ?? 'Verbindungstest fehlgeschlagen.')
+        addToast('error', res.error ?? t('settings.connectionTestFailed'))
       }
     } finally {
       setTesting(false)
@@ -108,13 +120,15 @@ export function SettingsView() {
   const handleCopyCors = async () => {
     try {
       await navigator.clipboard.writeText(corsYamlSnippet)
-      addToast('success', 'CORS-Snippet in Zwischenablage kopiert.')
+      addToast('success', t('settings.corsCopiedToast'))
     } catch {
-      addToast('error', 'Kopieren nicht möglich.')
+      addToast('error', t('settings.copyFailedToast'))
     }
   }
 
   const effectiveSyncTime = lastSyncedAt ?? config.lastConfigSyncedAt
+  const locale = getLocaleTag(language)
+  const detectedLangLabel = language === 'de' ? t('lang.de') : t('lang.en')
 
   return (
     <div className="space-y-5">
@@ -122,11 +136,9 @@ export function SettingsView() {
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold">Home Assistant Verbindung</h1>
+            <h1 className="text-lg font-bold">{t('settings.haConnectionTitle')}</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              {isHAPanel
-                ? 'Eingebettetes Sidebar-Panel: nutzt deine aktive Home-Assistant-Sitzung und synchronisiert automatisch.'
-                : 'Sobald Home Assistant URL und Access Token eingetragen sind, wird Home Assistant direkt als Live-Backend genutzt.'}
+              {isHAPanel ? t('settings.panelSubtitle') : t('settings.standaloneSubtitle')}
             </p>
           </div>
 
@@ -141,7 +153,7 @@ export function SettingsView() {
                     : 'text-[#52525B] dark:text-[#A1A1AA]'
                 }`}
               >
-                Home Assistant Live
+                {t('settings.modeHaLive')}
               </button>
               <button
                 type="button"
@@ -158,7 +170,7 @@ export function SettingsView() {
                     : 'text-[#52525B] dark:text-[#A1A1AA]'
                 }`}
               >
-                Demo-Modus (lokal)
+                {t('settings.modeDemoLocal')}
               </button>
             </div>
           )}
@@ -169,21 +181,22 @@ export function SettingsView() {
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div className="space-y-1">
-                <p className="font-bold">
-                  Direkt mit Home Assistant verbunden (Sidebar-Panel)
-                </p>
-                <p className="opacity-90">
-                  Profile, Personen, Overlays und Rotationsmuster werden automatisch zentral in Home Assistant gespeichert und live zwischen deinen Geräten synchronisiert.
-                </p>
+                <p className="font-bold">{t('settings.panelConnectedTitle')}</p>
+                <p className="opacity-90">{t('settings.panelConnectedDesc')}</p>
                 <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
                   {discoveredCalendars.length > 0 && (
                     <span>
-                      Erkannt: {discoveredCalendars.length} Kalender · {discoveredPersons.length} Personen
+                      {t('settings.detectedSummary', {
+                        calendars: discoveredCalendars.length,
+                        persons: discoveredPersons.length,
+                      })}
                     </span>
                   )}
                   {effectiveSyncTime && (
                     <span>
-                      Letzter Sync: {new Date(effectiveSyncTime).toLocaleString('de-DE')}
+                      {t('settings.lastSync', {
+                        time: new Date(effectiveSyncTime).toLocaleString(locale),
+                      })}
                     </span>
                   )}
                 </div>
@@ -200,7 +213,7 @@ export function SettingsView() {
                   syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
                 }`}
               />
-              <span>Jetzt synchronisieren</span>
+              <span>{t('layout.syncNow')}</span>
             </button>
           </div>
         ) : (
@@ -208,10 +221,8 @@ export function SettingsView() {
             {connection.mode === 'demo' && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                 <div>
-                  <p className="font-bold">Lokaler Demo-Modus aktiv</p>
-                  <p className="mt-0.5 opacity-90">
-                    Trage unten Home Assistant URL und Token ein und klicke auf „Verbinden &amp; direkt synchronisieren“, um sofort live umzustellen.
-                  </p>
+                  <p className="font-bold">{t('settings.demoActiveTitle')}</p>
+                  <p className="mt-0.5 opacity-90">{t('settings.demoActiveDesc')}</p>
                 </div>
                 <button
                   type="button"
@@ -219,7 +230,7 @@ export function SettingsView() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-[#191B1F] dark:text-amber-200"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Demo-Daten zurücksetzen</span>
+                  <span>{t('settings.resetDemoCta')}</span>
                 </button>
               </div>
             )}
@@ -231,18 +242,20 @@ export function SettingsView() {
                     htmlFor="ha-base-url"
                     className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]"
                   >
-                    Home Assistant Base URL
+                    {t('settings.baseUrlLabel')}
                   </label>
                   <input
                     id="ha-base-url"
                     type="url"
                     value={draftUrl}
                     onChange={(e) => setDraftUrl(e.target.value)}
-                    placeholder="https://ha.deine-domain.de"
+                    placeholder={t('settings.baseUrlPlaceholder')}
                     className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                   />
                   <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                    Bei GitHub Pages zwingend <code className="font-mono">https://</code> (kein abschließender Slash).
+                    {t('settings.baseUrlHintPrefix')}
+                    <code className="font-mono">https://</code>
+                    {t('settings.baseUrlHintSuffix')}
                   </p>
                 </div>
 
@@ -251,7 +264,7 @@ export function SettingsView() {
                     htmlFor="ha-access-token"
                     className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]"
                   >
-                    Long-Lived Access Token (Non-Admin empfohlen)
+                    {t('settings.tokenLabel')}
                   </label>
                   <div className="relative">
                     <input
@@ -265,7 +278,7 @@ export function SettingsView() {
                     <button
                       type="button"
                       onClick={() => setShowToken((v) => !v)}
-                      aria-label={showToken ? 'Token verbergen' : 'Token anzeigen'}
+                      aria-label={showToken ? t('settings.hideTokenAria') : t('settings.showTokenAria')}
                       className="absolute inset-y-0 right-2 flex items-center text-[#71717A] hover:text-[#18181B] dark:hover:text-[#F4F4F5]"
                     >
                       {showToken ? (
@@ -276,7 +289,7 @@ export function SettingsView() {
                     </button>
                   </div>
                   <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                    Bleibt nur lokal im Browser gespeichert und aktiviert direkt das HA-Backend.
+                    {t('settings.tokenHint')}
                   </p>
                 </div>
               </div>
@@ -285,8 +298,11 @@ export function SettingsView() {
                 <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    Diese Seite läuft über HTTPS, die HA-URL beginnt jedoch mit{' '}
-                    <code className="font-mono">http://</code>. Browser blockieren solche Mixed-Content-Anfragen. Bitte <code className="font-mono">https://</code> nutzen.
+                    {t('settings.mixedContentWarningPrefix')}
+                    <code className="font-mono">http://</code>
+                    {t('settings.mixedContentWarningMid')}
+                    <code className="font-mono">https://</code>
+                    {t('settings.mixedContentWarningSuffix')}
                   </span>
                 </div>
               )}
@@ -299,9 +315,7 @@ export function SettingsView() {
                 >
                   <PlugZap className="h-4 w-4" />
                   <span>
-                    {testing
-                      ? 'Verbinde & synchronisiere…'
-                      : 'Verbinden & direkt synchronisieren'}
+                    {testing ? t('settings.connecting') : t('settings.connectAndSync')}
                   </span>
                 </button>
 
@@ -317,7 +331,7 @@ export function SettingsView() {
                         syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
                       }`}
                     />
-                    <span>Jetzt synchronisieren</span>
+                    <span>{t('layout.syncNow')}</span>
                   </button>
                 )}
 
@@ -325,12 +339,17 @@ export function SettingsView() {
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
                     {discoveredCalendars.length > 0 && (
                       <span>
-                        {discoveredCalendars.length} Kalender · {discoveredPersons.length} Personen
+                        {t('settings.countsSummary', {
+                          calendars: discoveredCalendars.length,
+                          persons: discoveredPersons.length,
+                        })}
                       </span>
                     )}
                     {effectiveSyncTime && (
                       <span>
-                        Letzter Sync: {new Date(effectiveSyncTime).toLocaleString('de-DE')}
+                        {t('settings.lastSync', {
+                          time: new Date(effectiveSyncTime).toLocaleString(locale),
+                        })}
                       </span>
                     )}
                   </div>
@@ -350,20 +369,26 @@ export function SettingsView() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-bold">
                       <CheckCircle2 className="h-4 w-4" />
-                      Verbunden mit {testResult.locationName || 'Home Assistant'} (v
-                      {testResult.version}) · {testResult.calendars.length} Kalender ·{' '}
-                      {testResult.persons.length} Personen
+                      {t('settings.connectedBanner', {
+                        location: testResult.locationName || 'Home Assistant',
+                        version: testResult.version ?? '',
+                        calendars: testResult.calendars.length,
+                        persons: testResult.persons.length,
+                      })}
                     </span>
                     {testResult.timeZone && testResult.timeZone !== config.timeZone && (
                       <button
                         type="button"
                         onClick={() => {
                           updateAppSettings({ timeZone: testResult.timeZone })
-                          addToast('success', `Zeitzone auf ${testResult.timeZone} gesetzt.`)
+                          addToast(
+                            'success',
+                            t('settings.timeZoneUpdatedToast', { tz: testResult.timeZone ?? '' }),
+                          )
                         }}
                         className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
                       >
-                        HA-Zeitzone übernehmen ({testResult.timeZone})
+                        {t('settings.applyHaTimeZone', { tz: testResult.timeZone })}
                       </button>
                     )}
                   </div>
@@ -382,13 +407,13 @@ export function SettingsView() {
                 className="group rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  <span>CORS-Einrichtung für configuration.yaml</span>
+                  <span>{t('settings.corsSummary')}</span>
                   <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="mt-2.5 space-y-2 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                      Für externen PWA-Zugriff diese Origin in Home Assistant freischalten:
+                      {t('settings.corsDesc')}
                     </p>
                     <button
                       type="button"
@@ -396,7 +421,7 @@ export function SettingsView() {
                       className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#191B1F] dark:hover:bg-[#22252B]"
                     >
                       <Copy className="h-3 w-3" />
-                      <span>Kopieren</span>
+                      <span>{t('settings.copy')}</span>
                     </button>
                   </div>
                   <pre className="overflow-x-auto rounded-lg bg-[#18181B] p-3 font-mono text-xs text-zinc-100">
@@ -409,20 +434,20 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* 2. Theme & Timezone */}
+      {/* 2. Theme, Language & Timezone */}
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
-        <h2 className="text-base font-bold">Darstellung &amp; Zeitzone</h2>
-        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <h2 className="text-base font-bold">{t('settings.appearanceTitle')}</h2>
+        <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-              Erscheinungsbild (Standard: Systempräferenz)
+              {t('settings.themeLabel')}
             </label>
             <div className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]">
               {(
                 [
-                  { id: 'system', label: 'System', icon: Monitor },
-                  { id: 'light', label: 'Hell', icon: Sun },
-                  { id: 'dark', label: 'Dunkel', icon: Moon },
+                  { id: 'system', label: t('settings.themeSystem'), icon: Monitor },
+                  { id: 'light', label: t('settings.themeLight'), icon: Sun },
+                  { id: 'dark', label: t('settings.themeDark'), icon: Moon },
                 ] as Array<{
                   id: ThemePreference
                   label: string
@@ -452,7 +477,47 @@ export function SettingsView() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-              IANA-Zeitzone (für DST-sichere ISO-Zeitstempel)
+              {t('lang.title')}
+            </label>
+            <div
+              role="group"
+              aria-label={t('lang.title')}
+              className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]"
+            >
+              {(
+                [
+                  { id: 'auto', label: t('lang.auto') },
+                  { id: 'de', label: t('lang.de') },
+                  { id: 'en', label: t('lang.en') },
+                ] as Array<{ id: LanguagePreference; label: string }>
+              ).map((opt) => {
+                const active = languagePreference === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLanguagePreference(opt.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
+                        : 'text-[#52525B] dark:text-[#A1A1AA]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+              {languagePreference === 'auto'
+                ? t('lang.autoHint', { lang: detectedLangLabel })
+                : t('lang.description')}
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+              {t('settings.timeZoneLabel')}
             </label>
             <input
               type="text"
@@ -471,13 +536,13 @@ export function SettingsView() {
         className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#71717A] dark:text-[#A1A1AA]"
       >
         <span>
-          SchichtPlan{' '}
+          {t('app.name')}{' '}
           <code className="font-mono font-semibold text-[#18181B] dark:text-[#F4F4F5]">
             v{__APP_VERSION__}
           </code>
         </span>
         <span className="font-mono text-[11px]">
-          {isHAPanel ? 'Home Assistant Sidebar-Panel' : 'Standalone PWA'}
+          {isHAPanel ? t('settings.runtimePanel') : t('settings.runtimeStandalone')}
         </span>
       </div>
     </div>

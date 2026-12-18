@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import {
-  formatGermanMonthYear,
+  formatMonthYear,
+  formatWeekLabel,
   getIsoWeekNumber,
   parseYmd,
 } from '../utils/timezone'
@@ -29,6 +30,8 @@ import { WorkSummaryBar } from './WorkSummaryBar'
 export function PlannerView() {
   const {
     config,
+    language,
+    t,
     viewMode,
     setViewMode,
     scopeMode,
@@ -50,10 +53,10 @@ export function PlannerView() {
   const periodLabel = useMemo(() => {
     const { year, month } = parseYmd(currentDate)
     if (viewMode === 'week') {
-      return `KW ${getIsoWeekNumber(currentDate)} · ${formatGermanMonthYear(year, month)}`
+      return `${formatWeekLabel(getIsoWeekNumber(currentDate), language)} · ${formatMonthYear(year, month, language)}`
     }
-    return formatGermanMonthYear(year, month)
-  }, [currentDate, viewMode])
+    return formatMonthYear(year, month, language)
+  }, [currentDate, language, viewMode])
 
   return (
     <div className="space-y-3.5">
@@ -66,7 +69,7 @@ export function PlannerView() {
             <button
               type="button"
               onClick={() => navigatePeriod(-1)}
-              aria-label="Vorheriger Zeitraum"
+              aria-label={t('planner.prevPeriodAria')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] text-[#18181B] hover:bg-[#E5E4DF]/70 dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -77,7 +80,7 @@ export function PlannerView() {
             <button
               type="button"
               onClick={() => navigatePeriod(1)}
-              aria-label="Nächster Zeitraum"
+              aria-label={t('planner.nextPeriodAria')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] text-[#18181B] hover:bg-[#E5E4DF]/70 dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]"
             >
               <ChevronRight className="h-4 w-4" />
@@ -87,7 +90,7 @@ export function PlannerView() {
               onClick={goToday}
               className="ml-1 rounded-xl border border-[#E5E4DF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
             >
-              Heute
+              {t('common.today')}
             </button>
           </div>
 
@@ -104,7 +107,7 @@ export function PlannerView() {
                     : 'text-[#52525B] dark:text-[#A1A1AA]'
                 }`}
               >
-                Monat
+                {t('planner.viewMonth')}
               </button>
               <button
                 type="button"
@@ -115,7 +118,7 @@ export function PlannerView() {
                     : 'text-[#52525B] dark:text-[#A1A1AA]'
                 }`}
               >
-                Woche
+                {t('planner.viewWeek')}
               </button>
             </div>
 
@@ -131,7 +134,7 @@ export function PlannerView() {
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                <span>Haushalt</span>
+                <span>{t('planner.scopeHousehold')}</span>
               </button>
               <button
                 type="button"
@@ -143,7 +146,7 @@ export function PlannerView() {
                 }`}
               >
                 <User className="h-3.5 w-3.5" />
-                <span>Einzel</span>
+                <span>{t('planner.scopeSingle')}</span>
               </button>
             </div>
           </div>
@@ -183,7 +186,7 @@ export function PlannerView() {
           <div className="flex flex-wrap items-center gap-2">
             <div
               role="group"
-              aria-label="Eingabemodus"
+              aria-label={t('planner.inputModeAria')}
               className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]"
             >
               <button
@@ -197,7 +200,7 @@ export function PlannerView() {
                 }`}
               >
                 <Zap className="h-3.5 w-3.5" />
-                <span>Schnell</span>
+                <span>{t('planner.modeQuick')}</span>
               </button>
               <button
                 type="button"
@@ -210,7 +213,7 @@ export function PlannerView() {
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Details</span>
+                <span>{t('planner.modeDetails')}</span>
               </button>
             </div>
 
@@ -220,7 +223,7 @@ export function PlannerView() {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]"
             >
               <CalendarRange className="h-3.5 w-3.5 text-[#E11D48]" />
-              <span>Zeitraum</span>
+              <span>{t('planner.rangeBtn')}</span>
             </button>
 
             <button
@@ -229,7 +232,7 @@ export function PlannerView() {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]"
             >
               <Repeat className="h-3.5 w-3.5 text-[#0F766E]" />
-              <span>Rotation</span>
+              <span>{t('planner.rotationBtn')}</span>
             </button>
 
             <button
@@ -238,7 +241,7 @@ export function PlannerView() {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
             >
               <HeartPulse className="h-3.5 w-3.5" />
-              <span>Heute Zuhause / Krank</span>
+              <span>{t('planner.quickHomeBtn')}</span>
             </button>
           </div>
         </div>
@@ -253,9 +256,9 @@ export function PlannerView() {
       {/* Calendar View */}
       {config.persons.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#D4D2CB] bg-[#FFFFFF] p-8 text-center dark:border-[#3B404B] dark:bg-[#191B1F]">
-          <p className="text-sm font-semibold">Noch keine Haushaltsmitglieder angelegt</p>
+          <p className="text-sm font-semibold">{t('planner.emptyPersonsTitle')}</p>
           <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-            Lege im Tab „Haushalt“ mindestens eine Person mit einem Home Assistant Kalender an.
+            {t('planner.emptyPersonsDesc')}
           </p>
         </div>
       ) : viewMode === 'month' ? (

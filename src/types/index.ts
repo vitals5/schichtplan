@@ -149,6 +149,8 @@ export interface OverlayEvent {
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
+export type AppLanguage = 'de' | 'en'
+export type LanguagePreference = 'auto' | AppLanguage
 
 export interface HeatingAutomationConfig {
   minSetbackDurationMin: number

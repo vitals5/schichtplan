@@ -67,6 +67,12 @@ class SchichtPlanPanel extends HTMLElement {
       getDarkMode() {
         return Boolean(self._hass && self._hass.themes && self._hass.themes.darkMode);
       },
+      getLanguage() {
+        return (
+          (self._hass && (self._hass.language || (self._hass.locale && self._hass.locale.language))) ||
+          null
+        );
+      },
       isNarrow() {
         return Boolean(self._narrow);
       },
@@ -85,6 +91,9 @@ class SchichtPlanPanel extends HTMLElement {
             ready: Boolean(self._hass),
             darkMode: Boolean(self._hass && self._hass.themes && self._hass.themes.darkMode),
             narrow: Boolean(self._narrow),
+            language:
+              (self._hass && (self._hass.language || (self._hass.locale && self._hass.locale.language))) ||
+              null,
           });
         } catch (_err) {
           // ignore subscriber init errors
@@ -118,6 +127,9 @@ class SchichtPlanPanel extends HTMLElement {
       ready: Boolean(this._hass),
       darkMode: Boolean(this._hass && this._hass.themes && this._hass.themes.darkMode),
       narrow: Boolean(this._narrow),
+      language:
+        (this._hass && (this._hass.language || (this._hass.locale && this._hass.locale.language))) ||
+        null,
     };
     for (const cb of this._subscribers) {
       try {
@@ -352,7 +364,7 @@ class SchichtPlanPanel extends HTMLElement {
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.8.1";
+    const version = cfg.version || "1.9.0";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {

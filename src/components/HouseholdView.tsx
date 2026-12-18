@@ -29,26 +29,17 @@ import type {
   OvertimeHandlingMode,
   PersonWorkConfig,
 } from '../types'
+import { getWeekdayShorts } from '../utils/timezone'
 import {
-  formatCurrencyDe,
-  formatDaysDe,
-  formatHoursDe,
+  formatCurrency,
+  formatDays,
+  formatHours,
   getOvertimeHandlingLabel,
   resolveAnnualVacationEntitlement,
   resolveDailyTargetHours,
   resolvePersonWorkConfig,
 } from '../utils/workStats'
 import { NumberInput } from './NumberInput'
-
-const ISO_WEEKDAYS: Array<{ iso: number; label: string }> = [
-  { iso: 1, label: 'Mo' },
-  { iso: 2, label: 'Di' },
-  { iso: 3, label: 'Mi' },
-  { iso: 4, label: 'Do' },
-  { iso: 5, label: 'Fr' },
-  { iso: 6, label: 'Sa' },
-  { iso: 7, label: 'So' },
-]
 
 function createBlankPerson(): HouseholdPerson {
   return {
@@ -68,6 +59,8 @@ export function HouseholdView() {
   const {
     config,
     connection,
+    language,
+    t,
     statsYear,
     discoveredCalendars,
     discoveredPersons,
@@ -141,7 +134,7 @@ export function HouseholdView() {
     const name = editingPerson.name.trim()
     const cal = editingPerson.calendarEntityId.trim().toLowerCase()
     if (!name || !cal.startsWith('calendar.') || cal.length <= 9) {
-      addToast('error', 'Bitte Namen und eine gültige calendar.* Entitäts-ID angeben.')
+      addToast('error', t('household.personValidationError'))
       return
     }
     const initials =
@@ -162,7 +155,7 @@ export function HouseholdView() {
       personEntityId: editingPerson.personEntityId?.trim() || undefined,
       workConfig: normalizePersonWorkConfig(editingPerson.workConfig),
     })
-    addToast('success', `Bewohner "${name}" gespeichert.`)
+    addToast('success', t('household.personSavedToast', { name }))
     setEditingPerson(null)
   }
 
@@ -170,7 +163,7 @@ export function HouseholdView() {
     const entityId = newOverlayEntity.trim()
     const name = newOverlayName.trim() || entityId
     if (!entityId.startsWith('calendar.') || entityId.length <= 9) {
-      addToast('error', 'Bitte eine gültige calendar.* Entitäts-ID eingeben.')
+      addToast('error', t('household.overlayValidationError'))
       return
     }
     const item: OverlayCalendarConfig = {
@@ -183,8 +176,10 @@ export function HouseholdView() {
     upsertOverlay(item)
     setNewOverlayEntity('calendar.')
     setNewOverlayName('')
-    addToast('success', `Overlay "${name}" hinzugefügt.`)
+    addToast('success', t('household.overlayAddedToast', { name }))
   }
+
+  const weekdayLabels = getWeekdayShorts(language)
 
   return (
     <div className="space-y-6">
@@ -192,11 +187,13 @@ export function HouseholdView() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
           <div>
-            <h1 className="text-lg font-bold">Haushaltsmitglieder</h1>
+            <h1 className="text-lg font-bold">{t('household.title')}</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Ordne jeder Person einen eigenen Home-Assistant-Kalender (
-              <code className="font-mono">calendar.*</code>) und optional eine{' '}
-              <code className="font-mono">person.*</code>-Entität für die Präsenz-Erkennung zu.
+              {t('household.subtitlePrefix')}
+              <code className="font-mono">calendar.*</code>
+              {t('household.subtitleMid')}
+              <code className="font-mono">person.*</code>
+              {t('household.subtitleSuffix')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -207,7 +204,7 @@ export function HouseholdView() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:border-[#2563EB]/40 hover:bg-[#FFFFFF] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5] dark:hover:bg-[#22252B]"
               >
                 <CalendarPlus className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
-                <span>Kalender anlegen</span>
+                <span>{t('household.createCalendar')}</span>
               </button>
             )}
             <button
@@ -221,7 +218,7 @@ export function HouseholdView() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
             >
               <UserPlus className="h-4 w-4" />
-              <span>Person anlegen</span>
+              <span>{t('household.addPerson')}</span>
             </button>
           </div>
         </div>
@@ -234,12 +231,12 @@ export function HouseholdView() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CalendarPlus className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
-                <h2 className="text-sm font-bold">Neuen Home-Assistant-Kalender anlegen</h2>
+                <h2 className="text-sm font-bold">{t('household.newCalendarTitle')}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateCalendar(false)}
-                aria-label="Kalender-Formular schließen"
+                aria-label={t('household.closeCalendarFormAria')}
                 className="rounded-lg p-1 text-[#71717A] hover:bg-[#F7F7F5] dark:hover:bg-[#22252B]"
               >
                 <X className="h-4 w-4" />
@@ -248,19 +245,19 @@ export function HouseholdView() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Kalendername
+                  {t('household.calendarNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={newCalName}
                   onChange={(e) => setNewCalName(e.target.value)}
-                  placeholder="z. B. Schicht Lisa"
+                  placeholder={t('household.calendarNamePlaceholder')}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Farbkennzeichnung
+                  {t('household.colorBadgeLabel')}
                 </label>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {PERSON_COLOR_SWATCHES.map((swatch) => (
@@ -268,7 +265,7 @@ export function HouseholdView() {
                       key={swatch}
                       type="button"
                       onClick={() => setNewCalColor(swatch)}
-                      aria-label={`Farbe ${swatch}`}
+                      aria-label={t('common.colorAria', { hex: swatch })}
                       className={`h-7 w-7 rounded-full border-2 transition-transform ${
                         newCalColor === swatch
                           ? 'scale-110 border-[#18181B] dark:border-white'
@@ -286,7 +283,7 @@ export function HouseholdView() {
                 onClick={() => setShowCreateCalendar(false)}
                 className="rounded-xl border border-[#E5E4DF] px-3.5 py-2 text-xs font-semibold text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA] dark:hover:bg-[#22252B]"
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -294,7 +291,7 @@ export function HouseholdView() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
               >
                 <CalendarPlus className="h-3.5 w-3.5" />
-                <span>{creatingCal ? 'Wird angelegt…' : 'Kalender anlegen'}</span>
+                <span>{creatingCal ? t('common.creating') : t('household.createCalendar')}</span>
               </button>
             </div>
           </form>
@@ -305,8 +302,8 @@ export function HouseholdView() {
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-bold">
                 {isNewPerson
-                  ? 'Neuen Bewohner hinzufügen'
-                  : `Bewohner bearbeiten: ${editingPerson.name}`}
+                  ? t('household.newPersonTitle')
+                  : t('household.editPersonTitle', { name: editingPerson.name })}
               </h2>
               <button
                 type="button"
@@ -321,7 +318,7 @@ export function HouseholdView() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    Name
+                    {t('common.name')}
                   </label>
                   <input
                     type="text"
@@ -329,13 +326,13 @@ export function HouseholdView() {
                     onChange={(e) =>
                       setEditingPerson({ ...editingPerson, name: e.target.value })
                     }
-                    placeholder="z. B. Viktor"
+                    placeholder={t('household.personNamePlaceholder')}
                     className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    Kürzel / Initialen
+                    {t('household.initialsLabel')}
                   </label>
                   <input
                     type="text"
@@ -356,7 +353,7 @@ export function HouseholdView() {
               {/* Color Swatches */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Farbe
+                  {t('common.color')}
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   {PERSON_COLOR_SWATCHES.map((hex) => (
@@ -386,7 +383,7 @@ export function HouseholdView() {
                 <div>
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
                     <label className="block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                      HA Kalender-Entität (calendar.*)
+                      {t('household.calendarEntityLabel')}
                     </label>
                     {canCreateCalendars &&
                       (editingPerson.name.trim() ? (
@@ -394,7 +391,9 @@ export function HouseholdView() {
                           type="button"
                           disabled={inlineCreatingCal}
                           onClick={() => {
-                            const calTitle = `Schicht ${editingPerson.name.trim()}`
+                            const calTitle = t('household.calendarTitlePrefix', {
+                              name: editingPerson.name.trim(),
+                            })
                             void (async () => {
                               setInlineCreatingCal(true)
                               try {
@@ -419,8 +418,10 @@ export function HouseholdView() {
                           <CalendarPlus className="h-3 w-3" />
                           <span>
                             {inlineCreatingCal
-                              ? 'Lege an…'
-                              : `+ Kalender „Schicht ${editingPerson.name.trim()}“ anlegen`}
+                              ? t('household.creatingShort')
+                              : t('household.inlineCreateCalendar', {
+                                  name: editingPerson.name.trim(),
+                                })}
                           </span>
                         </button>
                       ) : (
@@ -430,7 +431,7 @@ export function HouseholdView() {
                           className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2563EB] hover:bg-[#2563EB]/20 dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]"
                         >
                           <CalendarPlus className="h-3 w-3" />
-                          <span>+ Neuen Kalender anlegen</span>
+                          <span>{t('household.inlineCreateCalendarGeneric')}</span>
                         </button>
                       ))}
                   </div>
@@ -440,7 +441,7 @@ export function HouseholdView() {
                         type="text"
                         value={inlineCalName}
                         onChange={(e) => setInlineCalName(e.target.value)}
-                        placeholder="z. B. Schicht Anna"
+                        placeholder={t('household.inlineCalendarPlaceholder')}
                         className="min-w-0 flex-1 rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1.5 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
                       />
                       <button
@@ -472,7 +473,7 @@ export function HouseholdView() {
                         }}
                         className="rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
                       >
-                        {inlineCreatingCal ? '…' : 'Anlegen'}
+                        {inlineCreatingCal ? '…' : t('common.create')}
                       </button>
                     </div>
                   )}
@@ -495,7 +496,7 @@ export function HouseholdView() {
                       }}
                       className="mb-1.5 w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
                     >
-                      <option value="__custom__">Manuelle Eingabe…</option>
+                      <option value="__custom__">{t('household.manualEntry')}</option>
                       {discoveredCalendars.map((c) => (
                         <option key={c.entityId} value={c.entityId}>
                           {c.friendlyName} ({c.entityId})
@@ -519,7 +520,7 @@ export function HouseholdView() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    HA Person-Entität (optional, Präsenz)
+                    {t('household.personEntityLabel')}
                   </label>
                   {discoveredPersons.length > 0 && (
                     <select
@@ -540,7 +541,7 @@ export function HouseholdView() {
                       }}
                       className="mb-1.5 w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
                     >
-                      <option value="__custom__">Keine / manuell…</option>
+                      <option value="__custom__">{t('household.noneOrManual')}</option>
                       {discoveredPersons.map((p) => (
                         <option key={p.entityId} value={p.entityId}>
                           {p.friendlyName} ({p.entityId})
@@ -577,10 +578,10 @@ export function HouseholdView() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
                         <Clock className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                        <span>Arbeitszeit &amp; Urlaub (Soll)</span>
+                        <span>{t('household.workAndVacationTitle')}</span>
                       </div>
                       <span className="rounded-md bg-[#2563EB]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#2563EB] tabular-nums dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
-                        Tagessoll: {formatHoursDe(dailyHours)}
+                        {t('household.dailyTargetBadge', { hours: formatHours(dailyHours, language) })}
                       </span>
                     </div>
 
@@ -588,12 +589,12 @@ export function HouseholdView() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                          Soll-Berechnung
+                          {t('household.targetModeLabel')}
                         </label>
                         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#FFFFFF] p-1 border border-[#E5E4DF] dark:border-[#2C3038] dark:bg-[#191B1F]">
                           {[
-                            { mode: 'weekly' as const, label: 'Wochensoll' },
-                            { mode: 'monthly_fixed' as const, label: 'Monatssoll' },
+                            { mode: 'weekly' as const, label: t('household.weeklyTarget') },
+                            { mode: 'monthly_fixed' as const, label: t('household.monthlyTarget') },
                           ].map((opt) => (
                             <button
                               key={opt.mode}
@@ -615,7 +616,7 @@ export function HouseholdView() {
                         <>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Soll-Stunden / Woche
+                              {t('household.targetHoursWeek')}
                             </label>
                             <NumberInput
                               min={0}
@@ -632,7 +633,7 @@ export function HouseholdView() {
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Soll-Tage / Woche
+                              {t('household.targetDaysWeek')}
                             </label>
                             <NumberInput
                               min={0.5}
@@ -652,7 +653,7 @@ export function HouseholdView() {
                         <>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Soll-Stunden / Monat
+                              {t('household.targetHoursMonth')}
                             </label>
                             <NumberInput
                               min={0}
@@ -669,7 +670,7 @@ export function HouseholdView() {
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Soll-Tage / Monat
+                              {t('household.targetDaysMonth')}
                             </label>
                             <NumberInput
                               min={1}
@@ -689,25 +690,25 @@ export function HouseholdView() {
                       )}
                     </div>
 
-                    {/* Regel-Arbeitstage + Feiertags-Flag */}
+                    {/* Regular workdays + holiday exclusion flag */}
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                          Regel-Arbeitstage (für Soll &amp; Urlaubsverbrauch)
+                          {t('household.regularWorkdaysLabel')}
                         </label>
                         <div className="flex flex-wrap gap-1">
                           {[
-                            { label: 'Mo–Fr', days: [1, 2, 3, 4, 5], count: 5 },
-                            { label: 'Mo–Sa', days: [1, 2, 3, 4, 5, 6], count: 6 },
-                            { label: 'Schicht Mo–So', days: [1, 2, 3, 4, 5, 6, 7], count: 5 },
+                            { key: 'monfri', label: t('household.presetMonFri'), days: [1, 2, 3, 4, 5], count: 5 },
+                            { key: 'monsat', label: t('household.presetMonSat'), days: [1, 2, 3, 4, 5, 6], count: 6 },
+                            { key: 'all', label: t('household.presetShiftAll'), days: [1, 2, 3, 4, 5, 6, 7], count: 5 },
                           ].map((preset) => (
                             <button
-                              key={preset.label}
+                              key={preset.key}
                               type="button"
                               onClick={() =>
                                 updateEditingWorkConfig({
                                   workdaysOfWeek: preset.days,
-                                  ...(preset.label !== 'Schicht Mo–So'
+                                  ...(preset.key !== 'all'
                                     ? { targetDaysPerWeek: preset.count }
                                     : {}),
                                 })
@@ -720,16 +721,16 @@ export function HouseholdView() {
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {ISO_WEEKDAYS.map((wd) => {
-                          const active = wc.workdaysOfWeek.includes(wd.iso)
+                        {[1, 2, 3, 4, 5, 6, 7].map((iso) => {
+                          const active = wc.workdaysOfWeek.includes(iso)
                           return (
                             <button
-                              key={wd.iso}
+                              key={iso}
                               type="button"
                               onClick={() => {
                                 const next = active
-                                  ? wc.workdaysOfWeek.filter((d) => d !== wd.iso)
-                                  : [...wc.workdaysOfWeek, wd.iso].sort((a, b) => a - b)
+                                  ? wc.workdaysOfWeek.filter((d) => d !== iso)
+                                  : [...wc.workdaysOfWeek, iso].sort((a, b) => a - b)
                                 if (next.length > 0) {
                                   updateEditingWorkConfig({ workdaysOfWeek: next })
                                 }
@@ -740,7 +741,7 @@ export function HouseholdView() {
                                   : 'border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
                               }`}
                             >
-                              {wd.label}
+                              {weekdayLabels[iso - 1]}
                             </button>
                           )
                         })}
@@ -757,30 +758,33 @@ export function HouseholdView() {
                           }
                           className="h-4 w-4 rounded accent-[#2563EB]"
                         />
-                        <span>Feiertage aus Overlay-Kalendern vom Soll &amp; Urlaub abziehen</span>
+                        <span>{t('household.excludeHolidays')}</span>
                       </label>
                     </div>
 
-                    {/* Urlaubs-Konfiguration */}
+                    {/* Vacation config */}
                     <div className="space-y-2 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
-                          Urlaubskonto ({statsYear})
+                          {t('household.vacationAccountTitle', { year: statsYear })}
                         </span>
                         <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          Anspruch: {formatDaysDe(ent.totalDays)} ({formatHoursDe(ent.totalHours)})
+                          {t('household.entitlementBadge', {
+                            days: formatDays(ent.totalDays, false, language),
+                            hours: formatHours(ent.totalHours, language),
+                          })}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            Urlaubs-Einheit
+                            {t('household.vacationUnitLabel')}
                           </label>
                           <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-1 dark:border-[#2C3038] dark:bg-[#191B1F]">
                             {[
-                              { unit: 'days' as const, label: 'Tage' },
-                              { unit: 'hours' as const, label: 'Stunden' },
+                              { unit: 'days' as const, label: t('common.days') },
+                              { unit: 'hours' as const, label: t('common.hours') },
                             ].map((opt) => (
                               <button
                                 key={opt.unit}
@@ -800,7 +804,7 @@ export function HouseholdView() {
 
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            Jahresurlaub (Basis-Tage)
+                            {t('household.annualVacationDays')}
                           </label>
                           <NumberInput
                             min={0}
@@ -818,7 +822,7 @@ export function HouseholdView() {
 
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            Resturlaub Vorjahr (Tage)
+                            {t('household.carryOverDays')}
                           </label>
                           <NumberInput
                             min={0}
@@ -851,14 +855,14 @@ export function HouseholdView() {
                             className="h-4 w-4 rounded accent-[#2563EB]"
                           />
                           <span>
-                            Automatisch an Soll-Tage/Woche skalieren (Basis × {wc.targetDaysPerWeek}/5)
+                            {t('household.autoScaleVacation', { days: wc.targetDaysPerWeek })}
                           </span>
                         </label>
 
                         {wc.vacationUnit === 'hours' && (
                           <div className="flex items-center gap-2">
                             <label className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                              Manuelle Stunden-Vorgabe (optional):
+                              {t('household.manualHoursOverride')}
                             </label>
                             <NumberInput
                               allowEmpty
@@ -878,19 +882,20 @@ export function HouseholdView() {
                       </div>
                     </div>
 
-                    {/* Vergütung & Überstunden (optional) */}
+                    {/* Wage & Overtime (optional) */}
                     <div className="space-y-2.5 border-t border-[#E5E4DF] pt-2.5 dark:border-[#2C3038]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
                           <Euro className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>Vergütung &amp; Überstunden (optional)</span>
+                          <span>{t('household.wageTitle')}</span>
                         </div>
                         {typeof wc.hourlyWage === 'number' && wc.hourlyWage > 0 && (
                           <span className="rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
-                            {formatCurrencyDe(wc.hourlyWage)}/h ·{' '}
+                            {formatCurrency(wc.hourlyWage, language)}/h ·{' '}
                             {getOvertimeHandlingLabel(
                               wc.overtimeHandling ?? 'time_account',
                               true,
+                              language,
                             )}
                           </span>
                         )}
@@ -899,15 +904,15 @@ export function HouseholdView() {
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            Stundenlohn (€ / h, optional)
+                            {t('household.hourlyWageLabel')}
                           </label>
                           <NumberInput
                             allowEmpty
                             min={0}
                             max={500}
                             value={wc.hourlyWage}
-                            placeholder="z. B. 22,50"
-                            aria-label="Stundenlohn in Euro pro Stunde"
+                            placeholder={t('household.hourlyWagePlaceholder')}
+                            aria-label={t('household.hourlyWageAria')}
                             onChange={(val) =>
                               updateEditingWorkConfig({
                                 hourlyWage: val,
@@ -916,48 +921,44 @@ export function HouseholdView() {
                             className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
                           />
                           <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                            Leer lassen, wenn kein Monatslohn berechnet werden soll.
+                            {t('household.hourlyWageHint')}
                           </p>
                         </div>
 
                         <div className="sm:col-span-2">
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            Überstunden am Monatsende
+                            {t('household.overtimeMonthEndLabel')}
                           </label>
                           <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-1 sm:grid-cols-3 dark:border-[#2C3038] dark:bg-[#191B1F]">
-                            {(
-                              [
-                                { mode: 'time_account', label: 'Stundenkonto' },
-                                { mode: 'payout', label: 'Ausbezahlen' },
-                                { mode: 'unpaid', label: 'Ohne Lohn' },
-                              ] as Array<{ mode: OvertimeHandlingMode; label: string }>
-                            ).map((opt) => {
-                              const active =
-                                (wc.overtimeHandling ?? 'time_account') === opt.mode
-                              return (
-                                <button
-                                  key={opt.mode}
-                                  type="button"
-                                  onClick={() =>
-                                    updateEditingWorkConfig({ overtimeHandling: opt.mode })
-                                  }
-                                  className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
-                                    active
-                                      ? 'bg-[#2563EB] text-white'
-                                      : 'text-[#52525B] dark:text-[#A1A1AA]'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              )
-                            })}
+                            {(['time_account', 'payout', 'unpaid'] as OvertimeHandlingMode[]).map(
+                              (mode) => {
+                                const active =
+                                  (wc.overtimeHandling ?? 'time_account') === mode
+                                return (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() =>
+                                      updateEditingWorkConfig({ overtimeHandling: mode })
+                                    }
+                                    className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                                      active
+                                        ? 'bg-[#2563EB] text-white'
+                                        : 'text-[#52525B] dark:text-[#A1A1AA]'
+                                    }`}
+                                  >
+                                    {getOvertimeHandlingLabel(mode, true, language)}
+                                  </button>
+                                )
+                              },
+                            )}
                           </div>
                           <p className="mt-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
                             {(wc.overtimeHandling ?? 'time_account') === 'payout'
-                              ? 'Überstunden werden am Monatsende zusätzlich ausbezahlt und nicht dem Stundenkonto gutgeschrieben.'
+                              ? t('household.overtimeHintPayout')
                               : (wc.overtimeHandling ?? 'time_account') === 'unpaid'
-                                ? 'Überstunden bleiben ohne Lohn und werden am Monatsende nicht auf das Stundenkonto übertragen.'
-                                : 'Überstunden kommen am Monatsende auf das Stundenkonto (Monatslohn bis Soll).'}
+                                ? t('household.overtimeHintUnpaid')
+                                : t('household.overtimeHintAccount')}
                           </p>
                         </div>
                       </div>
@@ -975,14 +976,14 @@ export function HouseholdView() {
                         ) : (
                           <ChevronDown className="h-3.5 w-3.5" />
                         )}
-                        <span>Erweiterte Regeln &amp; Startsalden ({statsYear})</span>
+                        <span>{t('household.advancedRulesToggle', { year: statsYear })}</span>
                       </button>
 
                       {showAdvancedWorkRules && (
                         <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Urlaub/Krank im Soll-Saldo
+                              {t('household.absenceCreditLabel')}
                             </label>
                             <select
                               value={wc.absenceCreditMode}
@@ -995,15 +996,15 @@ export function HouseholdView() {
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
                             >
                               <option value="daily_target">
-                                Tagessoll anrechnen (keine Minusstunden)
+                                {t('household.absenceCreditDaily')}
                               </option>
-                              <option value="none">Nicht anrechnen</option>
+                              <option value="none">{t('household.absenceCreditNone')}</option>
                             </select>
                           </div>
 
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                              Nachtschicht an Wochen-/Monatsgrenzen
+                              {t('household.nightShiftBoundaryLabel')}
                             </label>
                             <select
                               value={wc.nightShiftBoundaryMode}
@@ -1017,9 +1018,9 @@ export function HouseholdView() {
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
                             >
-                              <option value="start_day">Komplett auf Starttag zählen</option>
+                              <option value="start_day">{t('household.nightShiftStartDay')}</option>
                               <option value="split_midnight">
-                                Um Mitternacht auf Start- &amp; Folgetag teilen
+                                {t('household.nightShiftSplitMidnight')}
                               </option>
                             </select>
                           </div>
@@ -1027,7 +1028,7 @@ export function HouseholdView() {
                           <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                                Überstunden-Vortrag (h)
+                                {t('household.overtimeCarryOverLabel')}
                               </label>
                               <NumberInput
                                 allowNegative
@@ -1049,7 +1050,7 @@ export function HouseholdView() {
                             </div>
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                                Genommener Urlaub (Startsaldo T)
+                                {t('household.vacationUsedOffsetLabel')}
                               </label>
                               <NumberInput
                                 min={0}
@@ -1071,7 +1072,7 @@ export function HouseholdView() {
                             </div>
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                                Bisherige Krankentage (Startsaldo)
+                                {t('household.sickDaysOffsetLabel')}
                               </label>
                               <NumberInput
                                 min={0}
@@ -1106,14 +1107,14 @@ export function HouseholdView() {
                   onClick={() => setEditingPerson(null)}
                   className="rounded-xl border border-[#E5E4DF] px-4 py-2 text-xs font-semibold text-[#52525B] dark:border-[#2C3038] dark:text-[#A1A1AA]"
                 >
-                  Abbrechen
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSavePerson}
                   className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                 >
-                  Bewohner speichern
+                  {t('household.savePerson')}
                 </button>
               </div>
             </div>
@@ -1126,12 +1127,17 @@ export function HouseholdView() {
             const ent = resolveAnnualVacationEntitlement(wc, statsYear)
             const sollText =
               wc.targetMode === 'monthly_fixed'
-                ? `${formatHoursDe(wc.targetHoursPerMonth ?? 160)}/Monat`
-                : `${formatHoursDe(wc.targetHoursPerWeek)}/Wo · ${wc.targetDaysPerWeek} T`
+                ? t('household.targetPerMonth', {
+                    hours: formatHours(wc.targetHoursPerMonth ?? 160, language),
+                  })
+                : t('household.targetPerWeek', {
+                    hours: formatHours(wc.targetHoursPerWeek, language),
+                    days: wc.targetDaysPerWeek,
+                  })
             const vacText =
               wc.vacationUnit === 'hours'
-                ? `${formatHoursDe(ent.totalHours)} Urlaub`
-                : `${formatDaysDe(ent.totalDays, true)} Urlaub`
+                ? t('household.vacSuffix', { value: formatHours(ent.totalHours, language) })
+                : t('household.vacSuffix', { value: formatDays(ent.totalDays, true, language) })
 
             const calendarMissing =
               connection.mode !== 'demo' &&
@@ -1169,11 +1175,11 @@ export function HouseholdView() {
                             : 'text-[#52525B] dark:text-[#A1A1AA]'
                         }`}
                       >
-                        {person.calendarEntityId || 'Kein Kalender zugewiesen'}
+                        {person.calendarEntityId || t('household.noCalendarAssigned')}
                       </div>
                       {person.personEntityId && (
                         <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
-                          Präsenz: {person.personEntityId}
+                          {t('household.presencePrefix', { entityId: person.personEntityId })}
                         </div>
                       )}
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -1187,22 +1193,27 @@ export function HouseholdView() {
                           <div className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
                             <Euro className="h-3 w-3" />
                             <span>
-                              {formatCurrencyDe(wc.hourlyWage)}/h · ÜS:{' '}
-                              {getOvertimeHandlingLabel(
-                                wc.overtimeHandling ?? 'time_account',
-                                true,
-                              )}
+                              {formatCurrency(wc.hourlyWage, language)}/h ·{' '}
+                              {t('household.overtimeShortPrefix', {
+                                mode: getOvertimeHandlingLabel(
+                                  wc.overtimeHandling ?? 'time_account',
+                                  true,
+                                  language,
+                                ),
+                              })}
                             </span>
                           </div>
                         ) : (
                           (wc.overtimeHandling ?? 'time_account') !== 'time_account' && (
                             <div className="inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
                               <span>
-                                ÜS:{' '}
-                                {getOvertimeHandlingLabel(
-                                  wc.overtimeHandling ?? 'time_account',
-                                  true,
-                                )}
+                                {t('household.overtimeShortPrefix', {
+                                  mode: getOvertimeHandlingLabel(
+                                    wc.overtimeHandling ?? 'time_account',
+                                    true,
+                                    language,
+                                  ),
+                                })}
                               </span>
                             </div>
                           )
@@ -1221,7 +1232,7 @@ export function HouseholdView() {
                           workConfig: resolvePersonWorkConfig(person),
                         })
                       }}
-                      aria-label={`Bewohner ${person.name} bearbeiten`}
+                      aria-label={t('household.editPersonAria', { name: person.name })}
                       className="rounded-lg border border-[#E5E4DF] p-2 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -1230,9 +1241,9 @@ export function HouseholdView() {
                       type="button"
                       onClick={() => {
                         deletePerson(person.id)
-                        addToast('info', `Bewohner "${person.name}" entfernt.`)
+                        addToast('info', t('household.personDeletedToast', { name: person.name }))
                       }}
-                      aria-label={`Bewohner ${person.name} löschen`}
+                      aria-label={t('household.deletePersonAria', { name: person.name })}
                       className="rounded-lg border border-[#E5E4DF] p-2 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1243,7 +1254,9 @@ export function HouseholdView() {
                 {calendarMissing && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/80 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
                     <span>
-                      Kalender „<code className="font-mono">{person.calendarEntityId || '—'}</code>“ wurde in Home Assistant nicht gefunden (evtl. gelöscht, umbenannt oder deaktiviert).
+                      {t('household.calendarMissingText')}
+                      <code className="font-mono">{person.calendarEntityId || '—'}</code>
+                      {t('household.calendarMissingAfter')}
                     </span>
                     <button
                       type="button"
@@ -1256,7 +1269,7 @@ export function HouseholdView() {
                       }}
                       className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
                     >
-                      Kalender korrigieren
+                      {t('household.fixCalendar')}
                     </button>
                   </div>
                 )}
@@ -1273,7 +1286,7 @@ export function HouseholdView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
-                <h2 className="text-base font-bold">SchichtPlan-Kalender</h2>
+                <h2 className="text-base font-bold">{t('household.managedCalendarsTitle')}</h2>
               </div>
               {canCreateCalendars && !showCreateCalendar && (
                 <button
@@ -1282,12 +1295,13 @@ export function HouseholdView() {
                   className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-semibold text-[#18181B] hover:border-[#2563EB]/40 dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Neu</span>
+                  <span>{t('common.new')}</span>
                 </button>
               )}
             </div>
             <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Direkt über SchichtPlan angelegte Home-Assistant-Kalender (<code className="font-mono">calendar.*</code>).
+              {t('household.managedCalendarsDesc')}
+              <code className="font-mono">calendar.*</code>).
             </p>
 
             <div className="mt-3 space-y-2">
@@ -1323,8 +1337,10 @@ export function HouseholdView() {
                         }`}
                       >
                         {assignedPersons.length > 0
-                          ? `Zugeordnet: ${assignedPersons.map((p) => p.name).join(', ')}`
-                          : 'Unzugeordnet'}
+                          ? t('household.assignedTo', {
+                              names: assignedPersons.map((p) => p.name).join(', '),
+                            })
+                          : t('household.unassigned')}
                       </span>
 
                       {isConfirming ? (
@@ -1338,12 +1354,12 @@ export function HouseholdView() {
                             }}
                             className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                           >
-                            Wirklich löschen?
+                            {t('household.confirmDelete')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteCalId(null)}
-                            aria-label="Löschen abbrechen"
+                            aria-label={t('household.cancelDeleteAria')}
                             className="rounded-lg border border-[#E5E4DF] p-1.5 text-[#71717A] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
                           >
                             <X className="h-3.5 w-3.5" />
@@ -1356,7 +1372,7 @@ export function HouseholdView() {
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038] dark:text-[#A1A1AA]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          <span>Löschen</span>
+                          <span>{t('common.delete')}</span>
                         </button>
                       )}
                     </div>
@@ -1368,17 +1384,17 @@ export function HouseholdView() {
         </section>
       )}
 
-      {/* Section 2: Read-Only Overlay Calendars (Feiertage & Schulferien) */}
+      {/* Section 2: Read-Only Overlay Calendars */}
       <section className="space-y-3">
         <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-amber-600" />
             <h2 className="text-base font-bold">
-              Feiertage &amp; Schulferien (Read-Only Overlay)
+              {t('household.overlaysTitle')}
             </h2>
           </div>
           <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-            Diese Kalender werden rein lesend im Planer markiert und nie verändert — ideal gegen versehentliche Schichtplanung an Feiertagen.
+            {t('household.overlaysDesc')}
           </p>
 
           {/* Existing Overlays */}
@@ -1410,14 +1426,18 @@ export function HouseholdView() {
                         isHolidayCalendar: !inferIsHolidayOverlay(ov),
                       })
                     }
-                    title="Bestimmt, ob Tage dieses Kalenders vom Arbeitszeit-Soll und Urlaubsverbrauch abgezogen werden"
+                    title={t('household.holidayTooltip')}
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                       inferIsHolidayOverlay(ov)
                         ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300'
                         : 'border-[#E5E4DF] bg-white text-[#71717A] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
                     }`}
                   >
-                    <span>Feiertag: {inferIsHolidayOverlay(ov) ? 'Ja' : 'Nein'}</span>
+                    <span>
+                      {t('household.holidayBadge', {
+                        value: inferIsHolidayOverlay(ov) ? t('common.yes') : t('common.no'),
+                      })}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1431,19 +1451,19 @@ export function HouseholdView() {
                     {ov.enabled ? (
                       <>
                         <Eye className="h-3.5 w-3.5" />
-                        <span>Aktiv</span>
+                        <span>{t('common.active')}</span>
                       </>
                     ) : (
                       <>
                         <EyeOff className="h-3.5 w-3.5" />
-                        <span>Aus</span>
+                        <span>{t('common.off')}</span>
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={() => deleteOverlay(ov.entityId)}
-                    aria-label={`Overlay ${ov.name} entfernen`}
+                    aria-label={t('household.removeOverlayAria', { name: ov.name })}
                     className="rounded-lg border border-[#E5E4DF] p-1.5 text-[#71717A] hover:text-rose-600 dark:border-[#2C3038]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1467,7 +1487,7 @@ export function HouseholdView() {
                   }}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
                 >
-                  <option value="calendar.">Kalender wählen oder unten tippen…</option>
+                  <option value="calendar.">{t('household.selectOverlayPlaceholder')}</option>
                   {discoveredCalendars.map((c) => (
                     <option key={c.entityId} value={c.entityId}>
                       {c.friendlyName} ({c.entityId})
@@ -1489,7 +1509,7 @@ export function HouseholdView() {
                 type="text"
                 value={newOverlayName}
                 onChange={(e) => setNewOverlayName(e.target.value)}
-                placeholder="Anzeigename (z. B. Schulferien)"
+                placeholder={t('household.overlayNamePlaceholder')}
                 className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
               />
             </div>
@@ -1499,7 +1519,7 @@ export function HouseholdView() {
                 value={newOverlayColor}
                 onChange={(e) => setNewOverlayColor(e.target.value)}
                 className="h-9 w-10 cursor-pointer rounded-lg border border-[#E5E4DF] bg-transparent p-0.5 dark:border-[#2C3038]"
-                aria-label="Overlay Farbe"
+                aria-label={t('household.overlayColorAria')}
               />
               <button
                 type="button"
@@ -1507,7 +1527,7 @@ export function HouseholdView() {
                 className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#18181B] px-3 py-2 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#F4F4F5] dark:text-[#111214]"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Hinzufügen</span>
+                <span>{t('common.add')}</span>
               </button>
             </div>
           </div>

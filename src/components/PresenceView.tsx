@@ -10,16 +10,18 @@ import {
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { DEFAULT_HEATING_CONFIG } from '../data/defaults'
-import type { PresenceStatus } from '../types'
+import { getLocaleTag, getPresenceStatusLabel, translate } from '../i18n'
+import type { AppLanguage, PresenceStatus } from '../types'
 import { computeStage2Snapshot } from '../utils/presenceEngine'
 import { formatDurationMinutes } from '../utils/timezone'
 
-function formatLocalTimestamp(iso: string | null, timeZone: string): string {
+function formatLocalTimestamp(iso: string | null, timeZone: string, lang: AppLanguage): string {
   if (!iso) return '—'
   const dt = new Date(iso)
   if (Number.isNaN(dt.getTime())) return '—'
+  const locale = getLocaleTag(lang)
   try {
-    return new Intl.DateTimeFormat('de-DE', {
+    return new Intl.DateTimeFormat(locale, {
       timeZone,
       weekday: 'short',
       day: '2-digit',
@@ -28,20 +30,21 @@ function formatLocalTimestamp(iso: string | null, timeZone: string): string {
       minute: '2-digit',
     }).format(dt)
   } catch {
-    return dt.toLocaleString('de-DE')
+    return dt.toLocaleString(locale)
   }
 }
 
-function getStatusBadgeMeta(state: PresenceStatus): {
+function getStatusBadgeMeta(state: PresenceStatus, lang: AppLanguage): {
   label: string
   badgeClass: string
   borderClass: string
   icon: typeof Home
 } {
+  const label = getPresenceStatusLabel(state, lang)
   switch (state) {
     case 'Anwesend':
       return {
-        label: 'Anwesend',
+        label,
         badgeClass:
           'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
         borderClass: 'border-emerald-200 dark:border-emerald-900/60',
@@ -49,7 +52,7 @@ function getStatusBadgeMeta(state: PresenceStatus): {
       }
     case 'Rueckkehr_bald':
       return {
-        label: 'Rückkehr bald',
+        label,
         badgeClass:
           'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300',
         borderClass: 'border-amber-200 dark:border-amber-900/60',
@@ -57,7 +60,7 @@ function getStatusBadgeMeta(state: PresenceStatus): {
       }
     case 'Urlaub_abwesend':
       return {
-        label: 'Urlaub abwesend',
+        label,
         badgeClass:
           'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
         borderClass: 'border-rose-200 dark:border-rose-900/60',
@@ -66,7 +69,7 @@ function getStatusBadgeMeta(state: PresenceStatus): {
     case 'Abwesend':
     default:
       return {
-        label: 'Abwesend',
+        label,
         badgeClass: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
         borderClass: 'border-sky-200 dark:border-sky-900/60',
         icon: LogOut,
@@ -74,57 +77,54 @@ function getStatusBadgeMeta(state: PresenceStatus): {
   }
 }
 
-const NATIVE_INTEGRATION_ENTITIES: Array<{
-  entityId: string
-  description: string
-}> = [
-  {
-    entityId: 'sensor.schichtplan_presence_status',
-    description:
-      'Zustand: Anwesend, Abwesend, Rueckkehr_bald oder Urlaub_abwesend (inkl. Grund & Restzeiten)',
-  },
-  {
-    entityId: 'binary_sensor.schichtplan_house_planned_empty',
-    description:
-      'on, sobald laut aller Schicht-Kalender + Fahrzeit niemand zu Hause geplant ist',
-  },
-  {
-    entityId: 'binary_sensor.schichtplan_anyone_real_home',
-    description:
-      'on, wenn mind. eine zugeordnete person.* real zu Hause ist (hat immer Vorrang)',
-  },
-  {
-    entityId: 'sensor.schichtplan_next_departure',
-    description: 'Zeitstempel der nächsten geplanten Haushalts-Abfahrt (inkl. Anfahrtszeit)',
-  },
-  {
-    entityId: 'sensor.schichtplan_next_return',
-    description: 'Zeitstempel der nächsten Rückkehr eines Bewohners (inkl. Abfahrtszeit)',
-  },
-  {
-    entityId: 'sensor.schichtplan_empty_phase_duration',
-    description: 'Gesamtdauer der aktuellen bzw. nächsten Leerphase in Minuten',
-  },
-  {
-    entityId: 'number.schichtplan_min_absence_duration',
-    description: 'In Home Assistant einstellbare Mindestdauer für Abwesenheit in Minuten',
-  },
-  {
-    entityId: 'number.schichtplan_return_lead_time',
-    description:
-      'In Home Assistant einstellbare Vorlaufzeit vor Rückkehr in Minuten (Rueckkehr_bald)',
-  },
-  {
-    entityId: 'number.schichtplan_vacation_threshold',
-    description: 'In Home Assistant einstellbare Abwesenheitsdauer in Stunden bis Urlaub_abwesend',
-  },
-]
+function getNativeEntities(lang: AppLanguage): Array<{ entityId: string; description: string }> {
+  return [
+    {
+      entityId: 'sensor.schichtplan_presence_status',
+      description: translate(lang, 'presence.entity.presenceStatus'),
+    },
+    {
+      entityId: 'binary_sensor.schichtplan_house_planned_empty',
+      description: translate(lang, 'presence.entity.housePlannedEmpty'),
+    },
+    {
+      entityId: 'binary_sensor.schichtplan_anyone_real_home',
+      description: translate(lang, 'presence.entity.anyoneRealHome'),
+    },
+    {
+      entityId: 'sensor.schichtplan_next_departure',
+      description: translate(lang, 'presence.entity.nextDeparture'),
+    },
+    {
+      entityId: 'sensor.schichtplan_next_return',
+      description: translate(lang, 'presence.entity.nextReturn'),
+    },
+    {
+      entityId: 'sensor.schichtplan_empty_phase_duration',
+      description: translate(lang, 'presence.entity.emptyPhaseDuration'),
+    },
+    {
+      entityId: 'number.schichtplan_min_absence_duration',
+      description: translate(lang, 'presence.entity.minAbsenceDuration'),
+    },
+    {
+      entityId: 'number.schichtplan_return_lead_time',
+      description: translate(lang, 'presence.entity.returnLeadTime'),
+    },
+    {
+      entityId: 'number.schichtplan_vacation_threshold',
+      description: translate(lang, 'presence.entity.vacationThreshold'),
+    },
+  ]
+}
 
 export function PresenceView() {
   const {
     config,
     connection,
     isHAPanel,
+    language,
+    t,
     eventsByCalendar,
     realPersonStates,
     haLiveSensors,
@@ -148,22 +148,25 @@ export function PresenceView() {
       heating: settings,
       timeZone: config.timeZone,
       haLiveSensors,
+      lang: language,
     })
   }, [
     config.persons,
     config.timeZone,
     eventsByCalendar,
     haLiveSensors,
+    language,
     realPersonStates,
     settings,
     simOffsetMin,
     stage2Snapshot,
   ])
 
-  const activeMeta = getStatusBadgeMeta(stage2Snapshot.presenceStatus)
+  const activeMeta = getStatusBadgeMeta(stage2Snapshot.presenceStatus, language)
   const ActiveIcon = activeMeta.icon
-  const simMeta = getStatusBadgeMeta(simulatedSnapshot.presenceStatus)
+  const simMeta = getStatusBadgeMeta(simulatedSnapshot.presenceStatus, language)
   const SimIcon = simMeta.icon
+  const nativeEntities = useMemo(() => getNativeEntities(language), [language])
 
   const jumpToNextDeparture = () => {
     if (stage2Snapshot.minutesUntilDeparture !== null) {
@@ -190,11 +193,11 @@ export function PresenceView() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-bold">Präsenz-Status</h1>
+              <h1 className="text-lg font-bold">{t('presence.title')}</h1>
               {stage2Snapshot.realPresenceOverrideActive && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                   <Radio className="h-3 w-3" />
-                  Reale Anwesenheit überstimmt Plan
+                  {t('presence.overrideBadge')}
                 </span>
               )}
             </div>
@@ -218,7 +221,7 @@ export function PresenceView() {
         {haLiveSensors?.installedInHA && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3.5 py-2 text-xs dark:border-[#2C3038] dark:bg-[#111214]">
             <span className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
-              Home Assistant Live-Sensor:{' '}
+              {t('presence.liveSensorLabel')}{' '}
               <code className="font-mono font-bold">
                 {haLiveSensors.presenceStatus ?? '—'}
               </code>
@@ -241,7 +244,7 @@ export function PresenceView() {
                 <RefreshCw
                   className={`h-3 w-3 ${refreshingSensors ? 'animate-spin' : ''}`}
                 />
-                <span>Neu berechnen</span>
+                <span>{t('presence.recalculate')}</span>
               </button>
             )}
           </div>
@@ -251,42 +254,46 @@ export function PresenceView() {
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 dark:border-[#2C3038] dark:bg-[#111214]">
             <div className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-              Haus geplant leer
+              {t('presence.kpiPlannedEmpty')}
             </div>
             <div className="mt-1 font-mono text-base font-bold tabular-nums">
-              {stage2Snapshot.isPlannedEmptyNow ? 'Ja (Leer)' : 'Nein (Belegt)'}
+              {stage2Snapshot.isPlannedEmptyNow
+                ? t('presence.kpiPlannedEmptyYes')
+                : t('presence.kpiPlannedEmptyNo')}
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 dark:border-[#2C3038] dark:bg-[#111214]">
             <div className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-              Reale Anwesenheit (person.*)
+              {t('presence.kpiRealPresence')}
             </div>
             <div className="mt-1 font-mono text-base font-bold tabular-nums">
-              {stage2Snapshot.isAnyoneRealHome ? 'Zuhause (home)' : 'Unterwegs'}
+              {stage2Snapshot.isAnyoneRealHome
+                ? t('presence.kpiRealHome')
+                : t('presence.kpiRealAway')}
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 dark:border-[#2C3038] dark:bg-[#111214]">
             <div className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
               {stage2Snapshot.isPlannedEmptyNow
-                ? 'Nächste Rückkehr'
-                : 'Nächste geplante Abfahrt'}
+                ? t('presence.kpiNextReturn')
+                : t('presence.kpiNextDeparture')}
             </div>
             <div className="mt-1 font-mono text-sm font-bold tabular-nums sm:text-base">
               {stage2Snapshot.isPlannedEmptyNow
-                ? formatLocalTimestamp(stage2Snapshot.nextReturnIso, config.timeZone)
-                : formatLocalTimestamp(stage2Snapshot.nextDepartureIso, config.timeZone)}
+                ? formatLocalTimestamp(stage2Snapshot.nextReturnIso, config.timeZone, language)
+                : formatLocalTimestamp(stage2Snapshot.nextDepartureIso, config.timeZone, language)}
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 p-3 dark:border-[#2C3038] dark:bg-[#111214]">
             <div className="text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-              Dauer Leerphase
+              {t('presence.kpiDuration')}
             </div>
             <div className="mt-1 font-mono text-base font-bold tabular-nums">
               {stage2Snapshot.currentOrNextDurationMin > 0
-                ? formatDurationMinutes(stage2Snapshot.currentOrNextDurationMin)
+                ? formatDurationMinutes(stage2Snapshot.currentOrNextDurationMin, language)
                 : '—'}
             </div>
           </div>
@@ -296,11 +303,11 @@ export function PresenceView() {
         <div className="mt-4 border-t border-[#E5E4DF] pt-4 dark:border-[#2C3038]">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold tracking-wide text-[#52525B] uppercase dark:text-[#A1A1AA]">
-              Bewohner-Abgleich (Schichtplan vs. reale HA-Entität)
+              {t('presence.compareTitle')}
             </h2>
             {connection.mode === 'demo' && (
               <span className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                Klicke auf einen Bewohner, um reale Anwesenheit zu simulieren
+                {t('presence.demoClickHint')}
               </span>
             )}
           </div>
@@ -322,16 +329,20 @@ export function PresenceView() {
                     <div className="flex items-center gap-1.5 text-sm font-bold">
                       <span>{pp.name}</span>
                       <span className="font-mono text-[11px] font-normal text-[#71717A] dark:text-[#A1A1AA]">
-                        {pp.personEntityId ?? 'kein person.*'}
+                        {pp.personEntityId ?? t('presence.noPersonEntity')}
                       </span>
                     </div>
                     <div className="truncate text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                      Plan:{' '}
+                      {t('presence.planPrefix')}{' '}
                       {pp.plannedState === 'away'
-                        ? `Abwesend (${pp.activeEventSummary ?? 'Schicht'})`
+                        ? t('presence.planAway', {
+                            summary: pp.activeEventSummary ?? t('presence.defaultShiftSummary'),
+                          })
                         : pp.plannedState === 'home'
-                          ? `Zu Hause (${pp.activeEventSummary ?? 'Home'})`
-                          : 'Kein aktiver Termin (zu Hause)'}
+                          ? t('presence.planHome', {
+                              summary: pp.activeEventSummary ?? t('presence.defaultHomeSummary'),
+                            })
+                          : t('presence.planDefaultHome')}
                     </div>
                   </div>
                 </div>
@@ -371,7 +382,7 @@ export function PresenceView() {
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-[#2563EB]" />
             <h2 className="text-base font-bold">
-              Prognose-Simulator („Was wäre um Uhrzeit X?“)
+              {t('presence.simulatorTitle')}
             </h2>
           </div>
           <span
@@ -385,11 +396,11 @@ export function PresenceView() {
         <div className="mt-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-mono text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
-              Simulierter Zeitpunkt:{' '}
+              {t('presence.simulatedTime')}{' '}
               <strong className="text-[#18181B] dark:text-[#F4F4F5]">
-                {formatLocalTimestamp(simulatedSnapshot.evaluatedAtIso, config.timeZone)}
+                {formatLocalTimestamp(simulatedSnapshot.evaluatedAtIso, config.timeZone, language)}
               </strong>{' '}
-              ({simOffsetMin === 0 ? 'Jetzt' : `+${formatDurationMinutes(simOffsetMin)}`})
+              ({simOffsetMin === 0 ? t('common.now') : `+${formatDurationMinutes(simOffsetMin, language)}`})
             </span>
 
             <div className="flex flex-wrap gap-1.5">
@@ -398,7 +409,7 @@ export function PresenceView() {
                 onClick={() => setSimOffsetMin(0)}
                 className="rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-medium hover:bg-[#E5E4DF]/60 dark:border-[#2C3038] dark:bg-[#22252B]"
               >
-                Jetzt
+                {t('common.now')}
               </button>
               {stage2Snapshot.minutesUntilDeparture !== null && (
                 <button
@@ -406,7 +417,7 @@ export function PresenceView() {
                   onClick={jumpToNextDeparture}
                   className="rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-medium hover:bg-[#E5E4DF]/60 dark:border-[#2C3038] dark:bg-[#22252B]"
                 >
-                  Nächste Abfahrt
+                  {t('presence.nextDeparture')}
                 </button>
               )}
               {stage2Snapshot.nextReturnIso !== null && (
@@ -415,7 +426,7 @@ export function PresenceView() {
                   onClick={jumpBeforeReturn}
                   className="rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-medium hover:bg-[#E5E4DF]/60 dark:border-[#2C3038] dark:bg-[#22252B]"
                 >
-                  Vor Rückkehr
+                  {t('presence.beforeReturn')}
                 </button>
               )}
               <button
@@ -423,7 +434,7 @@ export function PresenceView() {
                 onClick={() => setSimOffsetMin(1440)}
                 className="rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-medium hover:bg-[#E5E4DF]/60 dark:border-[#2C3038] dark:bg-[#22252B]"
               >
-                +24 Std.
+                {t('presence.plus24h')}
               </button>
             </div>
           </div>
@@ -435,23 +446,22 @@ export function PresenceView() {
             step={15}
             value={simOffsetMin}
             onChange={(e) => setSimOffsetMin(Number(e.target.value))}
-            aria-label="Simulations-Zeitversatz in Minuten"
+            aria-label={t('presence.simSliderAria')}
             className="w-full accent-[#2563EB]"
           />
 
           <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-            Ergebnis: <strong>{simulatedSnapshot.presenceReason}</strong>
+            {t('presence.simResult')} <strong>{simulatedSnapshot.presenceReason}</strong>
           </p>
 
           {/* Upcoming empty windows list */}
           <div className="pt-1">
             <div className="mb-1.5 text-[11px] font-bold tracking-wide text-[#71717A] uppercase dark:text-[#A1A1AA]">
-              Erkannte Leerphasen im Horizont ({settings.forecastHorizonHours} Std.)
+              {t('presence.windowsTitle', { hours: settings.forecastHorizonHours })}
             </div>
             {simulatedSnapshot.upcomingWindows.length === 0 ? (
               <p className="rounded-xl bg-[#F7F7F5] px-3 py-2 text-xs text-[#71717A] dark:bg-[#111214] dark:text-[#A1A1AA]">
-                Keine zusammenhängenden Leerphasen innerhalb der nächsten{' '}
-                {settings.forecastHorizonHours} Stunden.
+                {t('presence.noWindows', { hours: settings.forecastHorizonHours })}
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -465,21 +475,21 @@ export function PresenceView() {
                     }`}
                   >
                     <div className="flex items-center justify-between font-mono font-semibold tabular-nums">
-                      <span>{formatDurationMinutes(w.durationMin)}</span>
+                      <span>{formatDurationMinutes(w.durationMin, language)}</span>
                       {w.isVacation && (
                         <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                          Urlaub
+                          {t('common.vacation')}
                         </span>
                       )}
                       {w.isActiveNow && !w.isVacation && (
                         <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] text-white">
-                          Aktiv
+                          {t('common.active')}
                         </span>
                       )}
                     </div>
                     <div className="mt-1 font-mono text-[11px] text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
-                      {formatLocalTimestamp(w.startIso, config.timeZone)} →{' '}
-                      {formatLocalTimestamp(w.endIso, config.timeZone)}
+                      {formatLocalTimestamp(w.startIso, config.timeZone, language)} →{' '}
+                      {formatLocalTimestamp(w.endIso, config.timeZone, language)}
                     </div>
                   </div>
                 ))}
@@ -495,7 +505,7 @@ export function PresenceView() {
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-[#0F766E]" />
             <h2 className="text-base font-bold">
-              Home Assistant Entitäten (nur lesend)
+              {t('presence.entitiesTitle')}
             </h2>
           </div>
           <span
@@ -505,16 +515,18 @@ export function PresenceView() {
                 : 'bg-[#F7F7F5] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]'
             }`}
           >
-            {haLiveSensors?.installedInHA ? 'Integration aktiv' : 'Über HACS installierbar'}
+            {haLiveSensors?.installedInHA
+              ? t('presence.integrationActive')
+              : t('presence.installViaHacs')}
           </span>
         </div>
 
         <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-          Die Integration stellt diese Präsenz-Entitäten nativ in Home Assistant bereit — Schwellenwerte und eigene Automationen (z. B. für Klima, Licht, Alarm oder Rollläden) verwaltest du getrennt direkt in Home Assistant.
+          {t('presence.entitiesDesc')}
         </p>
 
         <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-          {NATIVE_INTEGRATION_ENTITIES.map((ent) => (
+          {nativeEntities.map((ent) => (
             <div
               key={ent.entityId}
               className="rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/65 px-3 py-2.5 text-xs dark:border-[#2C3038] dark:bg-[#111214]"

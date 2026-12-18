@@ -13,6 +13,7 @@ interface RotationModalProps {
 export function RotationModal({ onClose }: RotationModalProps) {
   const {
     config,
+    t,
     selectedPersonId,
     eventsByCalendar,
     executeBatchPlan,
@@ -51,7 +52,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
   const plan = useMemo(() => {
     if (!person || sequence.length === 0 || endDate < startDate) return null
     return planRotationOperations({
-      pattern: { id: 'draft', name: 'Muster', sequence },
+      pattern: { id: 'draft', name: t('rotationModal.draftName'), sequence },
       startDate,
       endDate,
       existingEventsForPerson: eventsByCalendar[person.calendarEntityId] ?? [],
@@ -62,6 +63,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
       seriesId,
     })
   }, [
+    t,
     config.profiles,
     config.timeZone,
     endDate,
@@ -84,7 +86,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
     })
     setSelectedPresetId(id)
     setPresetName('')
-    addToast('success', `Muster "${cleanName}" gespeichert.`)
+    addToast('success', t('rotationModal.presetSavedToast', { name: cleanName }))
   }
 
   const handleApply = async () => {
@@ -106,7 +108,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Rotationsmuster Generator"
+      aria-label={t('rotationModal.aria')}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
@@ -118,13 +120,13 @@ export function RotationModal({ onClose }: RotationModalProps) {
           <div className="flex items-center gap-2">
             <Repeat className="h-5 w-5 text-[#2563EB]" />
             <h2 className="text-base font-bold sm:text-lg">
-              Rotations- &amp; Wochenmuster-Generator
+              {t('rotationModal.title')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Schließen"
+            aria-label={t('common.close')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
           >
             <X className="h-4 w-4" />
@@ -135,7 +137,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
           {/* Person */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-              Person
+              {t('common.person')}
             </label>
             <div className="flex flex-wrap gap-2">
               {config.persons.map((p) => (
@@ -162,7 +164,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
           {/* Saved Presets */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-              Gespeicherte Vorlagen
+              {t('rotationModal.savedPresets')}
             </label>
             <div className="flex flex-wrap gap-1.5">
               {config.rotationPatterns.map((preset) => {
@@ -183,7 +185,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                     <button
                       type="button"
                       onClick={() => deleteRotationPattern(preset.id)}
-                      title="Vorlage löschen"
+                      title={t('rotationModal.deletePresetAria')}
                       className="rounded-r-lg border border-l-0 border-[#E5E4DF] bg-[#F7F7F5] px-1.5 py-1.5 text-[#71717A] hover:text-rose-600 dark:border-[#2C3038] dark:bg-[#22252B]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -198,14 +200,14 @@ export function RotationModal({ onClose }: RotationModalProps) {
           <div className="rounded-xl border border-[#E5E4DF] p-3.5 dark:border-[#2C3038]">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold">
-                Muster-Sequenz ({sequence.length} Tage Zyklus)
+                {t('rotationModal.sequenceTitle', { count: sequence.length })}
               </span>
               <button
                 type="button"
                 onClick={() => setSequence([])}
                 className="text-xs text-[#71717A] hover:text-rose-600"
               >
-                Leeren
+                {t('rotationModal.clearBtn')}
               </button>
             </div>
 
@@ -213,7 +215,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
             <div className="mb-3 flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-lg bg-[#F7F7F5] p-2 dark:bg-[#111214]">
               {sequence.length === 0 ? (
                 <span className="text-xs text-[#71717A]">
-                  Tippe unten auf Profile oder „Leer (-)“, um dein Muster aufzubauen…
+                  {t('rotationModal.emptySequenceHint')}
                 </span>
               ) : (
                 sequence.map((pid, idx) => {
@@ -225,7 +227,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                       onClick={() =>
                         setSequence((prev) => prev.filter((_, i) => i !== idx))
                       }
-                      title="Klicken zum Entfernen"
+                      title={t('rotationModal.removeStepTitle')}
                       style={
                         prof
                           ? {
@@ -272,7 +274,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                 onClick={() => setSequence((prev) => [...prev, null])}
                 className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#D4D2CB] px-2.5 py-1.5 font-mono text-xs font-semibold text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#3B404B] dark:text-[#A1A1AA] dark:hover:bg-[#22252B]"
               >
-                + Leer (–)
+                {t('rotationModal.addEmptyBtn')}
               </button>
             </div>
 
@@ -282,7 +284,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                 type="text"
                 value={presetName}
                 onChange={(e) => setPresetName(e.target.value)}
-                placeholder="Als neue Vorlage speichern (Name)…"
+                placeholder={t('rotationModal.savePresetPlaceholder')}
                 className="flex-1 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1.5 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
               />
               <button
@@ -292,7 +294,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                 className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] disabled:opacity-40 dark:border-[#2C3038] dark:hover:bg-[#22252B]"
               >
                 <BookmarkPlus className="h-3.5 w-3.5" />
-                <span>Merken</span>
+                <span>{t('rotationModal.savePresetBtn')}</span>
               </button>
             </div>
           </div>
@@ -301,13 +303,13 @@ export function RotationModal({ onClose }: RotationModalProps) {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                Zeitraum-Schnellwahl:
+                {t('rotationModal.quickDurationLabel')}
               </span>
               {[
-                { label: '2 Wochen', days: 14 },
-                { label: '4 Wochen', days: 28 },
-                { label: '8 Wochen', days: 56 },
-                { label: '3 Monate', days: 90 },
+                { label: t('rotationModal.weeks2'), days: 14 },
+                { label: t('rotationModal.weeks4'), days: 28 },
+                { label: t('rotationModal.weeks8'), days: 56 },
+                { label: t('rotationModal.months3'), days: 90 },
               ].map((d) => (
                 <button
                   key={d.days}
@@ -322,7 +324,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                  Startdatum (Tag 1 des Musters)
+                  {t('rotationModal.startDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -337,7 +339,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                  Enddatum (inkl.)
+                  {t('rangeModal.endDateLabel')}
                 </label>
                 <input
                   type="date"
@@ -354,7 +356,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
           <div className="rounded-xl border border-[#E5E4DF] p-3.5 dark:border-[#2C3038]">
             <div className="mb-2 flex items-center gap-1.5 text-xs font-bold">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>Überschreibungs-Schutz (z. B. für eingetragenen Urlaub)</span>
+              <span>{t('rotationModal.overwriteTitle')}</span>
             </div>
             <div className="space-y-2 text-xs">
               <label className="flex cursor-pointer items-center gap-2">
@@ -365,7 +367,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                   onChange={() => setOverwriteExisting(false)}
                   className="accent-[#2563EB]"
                 />
-                <span>Nur leere Tage füllen (bestehende Schichten &amp; Urlaub schützen)</span>
+                <span>{t('rotationModal.protectExisting')}</span>
               </label>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
@@ -375,7 +377,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                   onChange={() => setOverwriteExisting(true)}
                   className="accent-[#2563EB]"
                 />
-                <span>Bestehende Einträge im Zeitraum überschreiben</span>
+                <span>{t('rotationModal.overwriteExisting')}</span>
               </label>
             </div>
           </div>
@@ -384,20 +386,22 @@ export function RotationModal({ onClose }: RotationModalProps) {
           {plan && (
             <div className="rounded-xl bg-[#F7F7F5] px-3.5 py-2.5 text-xs dark:bg-[#111214]">
               <p className="font-medium">
-                Vorschau ({totalDays} Tage):{' '}
+                {t('rotationModal.previewPrefix', { days: totalDays })}
                 <strong className="text-[#2563EB] dark:text-[#60A5FA]">
-                  {plan.creates.length} neue/aktualisierte Schichten
+                  {t('rotationModal.previewCreates', { count: plan.creates.length })}
                 </strong>
-                {plan.clearedCount > 0 && ` · ${plan.clearedCount} Tage geleert`}
+                {plan.clearedCount > 0 && t('rotationModal.previewCleared', { count: plan.clearedCount })}
               </p>
               {plan.skippedDays.length > 0 && (
                 <p className="mt-1 text-emerald-700 dark:text-emerald-300">
-                  ✓ {plan.skippedDays.length} bestehende Tage geschützt (z. B.{' '}
-                  {plan.skippedDays
-                    .slice(0, 3)
-                    .map((s) => `${s.dateStr}: ${s.existingSummary}`)
-                    .join(', ')}
-                  {plan.skippedDays.length > 3 ? ' …' : ''})
+                  {t('rotationModal.previewSkipped', {
+                    count: plan.skippedDays.length,
+                    examples:
+                      plan.skippedDays
+                        .slice(0, 3)
+                        .map((s) => `${s.dateStr}: ${s.existingSummary}`)
+                        .join(', ') + (plan.skippedDays.length > 3 ? ' …' : ''),
+                  })}
                 </p>
               )}
             </div>
@@ -406,7 +410,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
           {progress && (
             <div className="space-y-1">
               <div className="flex justify-between font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                <span>Übertrage Serie nach Home Assistant…</span>
+                <span>{t('rotationModal.writingToHa')}</span>
                 <span>
                   {progress.done}/{progress.total}
                 </span>
@@ -429,7 +433,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
             onClick={onClose}
             className="rounded-xl border border-[#E5E4DF] px-4 py-2 text-xs font-semibold text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
           >
-            Abbrechen
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -441,7 +445,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
             onClick={() => void handleApply()}
             className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
           >
-            {progress ? 'Speichern…' : 'Muster jetzt eintragen'}
+            {progress ? t('common.saving') : t('rotationModal.submitBtn')}
           </button>
         </div>
       </div>

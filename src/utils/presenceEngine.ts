@@ -1,5 +1,6 @@
 import { DEFAULT_HEATING_CONFIG } from '../data/defaults'
 import type {
+  AppLanguage,
   CalendarShiftEvent,
   EmptyPhaseInterval,
   HeatingAutomationConfig,
@@ -111,6 +112,7 @@ export interface ComputeStage2Input {
   heating?: HeatingAutomationConfig
   timeZone: string
   haLiveSensors?: Stage2HASensorStates | null
+  lang?: AppLanguage
 }
 
 /**
@@ -119,6 +121,7 @@ export interface ComputeStage2Input {
  * midpoint intersection mirrored in the Home Assistant integration.
  */
 export function computeStage2Snapshot(input: ComputeStage2Input): Stage2PresenceSnapshot {
+  const lang: AppLanguage = input.lang ?? 'de'
   const heating = input.heating ?? DEFAULT_HEATING_CONFIG
   const nowMs = input.nowMs
   const lookbackStartMs = nowMs - Math.max(24, heating.vacationThresholdHours) * 3_600_000
@@ -164,7 +167,10 @@ export function computeStage2Snapshot(input: ComputeStage2Input): Stage2Presence
       isAnyoneRealHome: false,
       realPresenceOverrideActive: false,
       presenceStatus: 'Anwesend',
-      presenceReason: 'Keine Haushaltsmitglieder konfiguriert',
+      presenceReason:
+        lang === 'en'
+          ? 'No household members configured'
+          : 'Keine Haushaltsmitglieder konfiguriert',
       nextDepartureIso: null,
       nextReturnIso: null,
       minutesUntilDeparture: null,
@@ -268,30 +274,49 @@ export function computeStage2Snapshot(input: ComputeStage2Input): Stage2Presence
   if (isAnyoneRealHome) {
     presenceStatus = 'Anwesend'
     presenceReason = isPlannedEmptyNow
-      ? 'Reale Anwesenheit überstimmt Planung (mind. 1 person.* = home)'
-      : 'Mindestens eine Person ist real zu Hause (person.* = home)'
+      ? lang === 'en'
+        ? 'Live presence overrides schedule (at least 1 person.* = home)'
+        : 'Reale Anwesenheit überstimmt Planung (mind. 1 person.* = home)'
+      : lang === 'en'
+        ? 'At least one person is currently home (person.* = home)'
+        : 'Mindestens eine Person ist real zu Hause (person.* = home)'
   } else if (!activeWindow) {
     presenceStatus = 'Anwesend'
-    presenceReason = 'Mindestens eine Person ist laut Schichtplan zu Hause'
+    presenceReason =
+      lang === 'en'
+        ? 'At least one person is scheduled to be home'
+        : 'Mindestens eine Person ist laut Schichtplan zu Hause'
   } else if (activeWindow.durationMin < heating.minSetbackDurationMin) {
     presenceStatus = 'Anwesend'
-    presenceReason = `Kurze Leerphase (${activeWindow.durationMin} Min. < ${heating.minSetbackDurationMin} Min. Schwelle) → bleibt anwesend`
+    presenceReason =
+      lang === 'en'
+        ? `Short empty phase (${activeWindow.durationMin} min < ${heating.minSetbackDurationMin} min threshold) → staying present`
+        : `Kurze Leerphase (${activeWindow.durationMin} Min. < ${heating.minSetbackDurationMin} Min. Schwelle) → bleibt anwesend`
   } else if (
     heating.preheatLeadMin > 0 &&
     minutesUntilReturn !== null &&
     minutesUntilReturn <= heating.preheatLeadMin
   ) {
     presenceStatus = 'Rueckkehr_bald'
-    presenceReason = `Geplante Rückkehr in ${minutesUntilReturn} Min. (≤ ${heating.preheatLeadMin} Min. Vorlaufzeit)`
+    presenceReason =
+      lang === 'en'
+        ? `Scheduled return in ${minutesUntilReturn} min (≤ ${heating.preheatLeadMin} min lead time)`
+        : `Geplante Rückkehr in ${minutesUntilReturn} Min. (≤ ${heating.preheatLeadMin} Min. Vorlaufzeit)`
   } else if (
     activeWindow.isVacation ||
     activeWindow.durationMin >= heating.vacationThresholdHours * 60
   ) {
     presenceStatus = 'Urlaub_abwesend'
-    presenceReason = `Längere Abwesenheit / Urlaub (≥ ${heating.vacationThresholdHours} Std.)`
+    presenceReason =
+      lang === 'en'
+        ? `Extended absence / vacation (≥ ${heating.vacationThresholdHours} hr)`
+        : `Längere Abwesenheit / Urlaub (≥ ${heating.vacationThresholdHours} Std.)`
   } else {
     presenceStatus = 'Abwesend'
-    presenceReason = `Haus geplant leer (Gesamtdauer ${activeWindow.durationMin} Min., Rückkehr in ${minutesUntilReturn} Min.)`
+    presenceReason =
+      lang === 'en'
+        ? `House scheduled empty (total ${activeWindow.durationMin} min, return in ${minutesUntilReturn} min)`
+        : `Haus geplant leer (Gesamtdauer ${activeWindow.durationMin} Min., Rückkehr in ${minutesUntilReturn} Min.)`
   }
 
   return {

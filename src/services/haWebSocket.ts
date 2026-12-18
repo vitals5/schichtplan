@@ -1,3 +1,5 @@
+import { getActiveRuntimeLanguage, translate } from '../i18n'
+
 export class HAWebSocketError extends Error {
   code: string
 
@@ -62,7 +64,12 @@ export class HAWebSocketClient {
   }
 
   private cleanupSocket(err?: Error): void {
-    const failure = err ?? new HAWebSocketError('ws_closed', 'WebSocket-Verbindung getrennt')
+    const failure =
+      err ??
+      new HAWebSocketError(
+        'ws_closed',
+        translate(getActiveRuntimeLanguage(), 'err.wsDisconnected'),
+      )
     for (const [, req] of this.pending) {
       clearTimeout(req.timer)
       req.reject(failure)
@@ -93,7 +100,9 @@ export class HAWebSocketClient {
         reject(
           new HAWebSocketError(
             'ws_init_failed',
-            err instanceof Error ? err.message : 'WebSocket konnte nicht initialisiert werden',
+            err instanceof Error
+              ? err.message
+              : translate(getActiveRuntimeLanguage(), 'err.wsInitFailed'),
           ),
         )
         return
@@ -108,9 +117,17 @@ export class HAWebSocketClient {
             // ignore
           }
           this.cleanupSocket(
-            new HAWebSocketError('ws_timeout', 'Timeout bei Home Assistant WebSocket-Handshake'),
+            new HAWebSocketError(
+              'ws_timeout',
+              translate(getActiveRuntimeLanguage(), 'err.wsHandshakeTimeout'),
+            ),
           )
-          reject(new HAWebSocketError('ws_timeout', 'Timeout bei WebSocket-Verbindung'))
+          reject(
+            new HAWebSocketError(
+              'ws_timeout',
+              translate(getActiveRuntimeLanguage(), 'err.wsConnectTimeout'),
+            ),
+          )
         }
       }, this.timeoutMs)
 
@@ -180,7 +197,8 @@ export class HAWebSocketClient {
             req.reject(
               new HAWebSocketError(
                 msg.error?.code ?? 'ws_command_failed',
-                msg.error?.message ?? 'Home Assistant WebSocket-Befehl fehlgeschlagen',
+                msg.error?.message ??
+                  translate(getActiveRuntimeLanguage(), 'err.wsCommandFailed'),
               ),
             )
           }
@@ -193,7 +211,7 @@ export class HAWebSocketClient {
           settled = true
           const err = new HAWebSocketError(
             'ws_error',
-            'WebSocket-Verbindung zu Home Assistant fehlgeschlagen',
+            translate(getActiveRuntimeLanguage(), 'err.wsFailed'),
           )
           this.cleanupSocket(err)
           reject(err)
@@ -202,7 +220,10 @@ export class HAWebSocketClient {
 
       socket.onclose = () => {
         clearTimeout(authTimer)
-        const err = new HAWebSocketError('ws_closed', 'WebSocket wurde geschlossen')
+        const err = new HAWebSocketError(
+          'ws_closed',
+          translate(getActiveRuntimeLanguage(), 'err.wsClosed'),
+        )
         if (!settled) {
           settled = true
           this.cleanupSocket(err)
@@ -220,14 +241,22 @@ export class HAWebSocketClient {
     await this.ensureConnected()
     const socket = this.ws
     if (!socket || socket.readyState !== 1) {
-      throw new HAWebSocketError('ws_not_ready', 'WebSocket nicht verbunden')
+      throw new HAWebSocketError(
+        'ws_not_ready',
+        translate(getActiveRuntimeLanguage(), 'err.wsNotReady'),
+      )
     }
 
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        reject(new HAWebSocketError('ws_timeout', 'WebSocket-Anfrage Zeitüberschreitung'))
+        reject(
+          new HAWebSocketError(
+            'ws_timeout',
+            translate(getActiveRuntimeLanguage(), 'err.wsRequestTimeout'),
+          ),
+        )
       }, this.timeoutMs)
 
       this.pending.set(id, {
@@ -247,7 +276,10 @@ export class HAWebSocketClient {
     await this.ensureConnected()
     const socket = this.ws
     if (!socket || socket.readyState !== 1) {
-      throw new HAWebSocketError('ws_not_ready', 'WebSocket nicht verbunden')
+      throw new HAWebSocketError(
+        'ws_not_ready',
+        translate(getActiveRuntimeLanguage(), 'err.wsNotReady'),
+      )
     }
 
     const id = this.nextId++
@@ -257,7 +289,12 @@ export class HAWebSocketClient {
       await new Promise<unknown>((resolve, reject) => {
         const timer = setTimeout(() => {
           this.pending.delete(id)
-          reject(new HAWebSocketError('ws_timeout', 'WebSocket-Anfrage Zeitüberschreitung'))
+          reject(
+          new HAWebSocketError(
+            'ws_timeout',
+            translate(getActiveRuntimeLanguage(), 'err.wsRequestTimeout'),
+          ),
+        )
         }, this.timeoutMs)
 
         this.pending.set(id, {

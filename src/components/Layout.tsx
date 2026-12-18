@@ -14,27 +14,30 @@ import {
   X,
 } from 'lucide-react'
 import { useApp, type AppTab } from '../context/AppContext'
+import type { TranslationKey } from '../i18n'
 
 const NAV_ITEMS: Array<{
   id: AppTab
-  label: string
-  mobileLabel?: string
+  labelKey: TranslationKey
+  mobileLabelKey?: TranslationKey
   icon: React.ComponentType<{ className?: string }>
 }> = [
-  { id: 'planner', label: 'Planer', icon: CalendarDays },
-  { id: 'stats', label: 'Bilanz', icon: BarChart3 },
-  { id: 'profiles', label: 'Profile', icon: Layers },
-  { id: 'household', label: 'Haushalt', icon: Users },
-  { id: 'presence', label: 'Präsenz', icon: Radio },
-  { id: 'settings', label: 'Verbindung', mobileLabel: 'Setup', icon: Settings },
+  { id: 'planner', labelKey: 'nav.planner', icon: CalendarDays },
+  { id: 'stats', labelKey: 'nav.statsShort', icon: BarChart3 },
+  { id: 'profiles', labelKey: 'nav.profiles', icon: Layers },
+  { id: 'household', labelKey: 'nav.household', icon: Users },
+  { id: 'presence', labelKey: 'nav.presence', icon: Radio },
+  { id: 'settings', labelKey: 'nav.settingsLong', mobileLabelKey: 'nav.settingsShort', icon: Settings },
 ]
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const {
+    t,
     activeTab,
     setActiveTab,
     connection,
     isHAPanel,
+    isAndroidApp,
     haPanelNarrow,
     toggleHASidebar,
     syncStatus,
@@ -50,7 +53,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]">
           <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
-          <span className="hidden sm:inline">Speichern…</span>
+          <span className="hidden sm:inline">{t('common.saving')}</span>
         </span>
       )
     }
@@ -60,7 +63,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setActiveTab('settings')}
-          title={syncError ?? 'Verbindung prüfen'}
+          title={syncError ?? t('layout.checkConnection')}
           className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
         >
           {syncStatus === 'offline' ? (
@@ -69,7 +72,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <AlertTriangle className="h-3.5 w-3.5" />
           )}
           <span className="hidden sm:inline">
-            {syncStatus === 'offline' ? 'Offline' : 'Sync-Fehler'}
+            {syncStatus === 'offline' ? t('layout.offline') : t('layout.syncError')}
           </span>
         </button>
       )
@@ -81,10 +84,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setActiveTab('settings')}
           className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300"
-          title="Lokaler Demo-Modus aktiv — in Verbindung auf Home Assistant umstellen"
+          title={t('layout.demoTooltip')}
         >
           <span className="h-2 w-2 rounded-full bg-amber-500" />
-          <span>Demo-Modus</span>
+          <span>{t('layout.demoModeLabel')}</span>
         </button>
       )
     }
@@ -93,7 +96,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
         <CheckCircle2 className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">
-          {isHAPanel ? 'HA Integration' : 'HA Synchronisiert'}
+          {isHAPanel ? t('layout.haIntegrationBadge') : t('layout.haSyncedBadge')}
         </span>
       </span>
     )
@@ -106,12 +109,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6">
           {/* Brand + optional HA mobile sidebar toggle */}
           <div className="flex items-center gap-2.5">
-            {isHAPanel && (
+            {isHAPanel && !isAndroidApp && (
               <button
                 type="button"
+                data-testid="ha-sidebar-toggle"
                 onClick={toggleHASidebar}
-                aria-label="Home Assistant Menü öffnen"
-                title="Home Assistant Seitenleiste öffnen"
+                aria-label={t('layout.openSidebar')}
+                title={t('layout.openSidebarTitle')}
                 className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] transition hover:bg-[#F7F7F5] hover:text-[#18181B] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] ${
                   haPanelNarrow ? '' : 'md:hidden'
                 }`}
@@ -121,24 +125,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
             )}
             <img
               src="./favicon.svg"
-              alt="SchichtPlan"
+              alt={t('app.name')}
               className="h-8 w-8 rounded-lg shadow-xs"
             />
             <div className="leading-tight">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold tracking-tight sm:text-base">
-                  SchichtPlan
+                  {t('app.name')}
                 </span>
               </div>
               <p className="hidden text-[11px] text-[#71717A] sm:block dark:text-[#A1A1AA]">
-                Haushalt &amp; Home Assistant
+                {t('layout.brandSubtitle')}
               </p>
             </div>
           </div>
 
           {/* Desktop Tab Bar */}
           <nav
-            aria-label="Hauptnavigation"
+            aria-label={t('layout.mainNavAria')}
             className="hidden items-center gap-1 rounded-xl bg-[#F7F7F5] p-1 md:flex dark:bg-[#111214]"
           >
             {NAV_ITEMS.map((item) => {
@@ -156,7 +160,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   }`}
                 >
                   <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                 </button>
               )
             })}
@@ -169,8 +173,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => void syncNow({ showToast: false })}
               disabled={syncStatus === 'syncing'}
-              aria-label="Mit Home Assistant synchronisieren"
-              title="Jetzt synchronisieren"
+              aria-label={t('layout.syncAria')}
+              title={t('layout.syncNow')}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] transition hover:bg-[#F7F7F5] hover:text-[#18181B] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]"
             >
               <RefreshCw
@@ -188,13 +192,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
         }`}
       >
         {syncError && syncStatus === 'error' && (() => {
-          const isCalendarError = /calendar\.|Haushalt|Kalender/i.test(syncError)
+          const isCalendarError = /calendar\.|Haushalt|Household|Kalender|Calendar/i.test(syncError)
           return (
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
               <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="min-w-0">
-                  <p className="font-semibold">Synchronisation fehlgeschlagen</p>
+                  <p className="font-semibold">{t('layout.syncFailedTitle')}</p>
                   <p className="break-words text-xs opacity-90">{syncError}</p>
                 </div>
               </div>
@@ -206,7 +210,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       onClick={() => setActiveTab('household')}
                       className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
                     >
-                      Haushalt öffnen
+                      {t('layout.openHousehold')}
                     </button>
                     {!isHAPanel && (
                       <button
@@ -214,7 +218,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         onClick={() => setActiveTab('settings')}
                         className="shrink-0 rounded-lg border border-rose-300 bg-white/80 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-white dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
                       >
-                        Verbindung prüfen
+                        {t('layout.checkConnection')}
                       </button>
                     )}
                   </>
@@ -224,7 +228,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     onClick={() => setActiveTab('settings')}
                     className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
                   >
-                    Verbindung prüfen
+                    {t('layout.checkConnection')}
                   </button>
                 )}
               </div>
@@ -261,7 +265,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 className="rounded p-0.5 opacity-60 hover:opacity-100"
-                aria-label="Meldung schließen"
+                aria-label={t('layout.dismissToastAria')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -272,7 +276,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        aria-label="Mobile Navigation"
+        aria-label={t('layout.mobileNavAria')}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E4DF] bg-[#FFFFFF]/95 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden dark:border-[#2C3038] dark:bg-[#191B1F]/95"
       >
         <div className="grid grid-cols-6">
@@ -291,7 +295,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="h-5 w-5 shrink-0" />
-                <span className="max-w-full truncate">{item.mobileLabel ?? item.label}</span>
+                <span className="max-w-full truncate">
+                  {t(item.mobileLabelKey ?? item.labelKey)}
+                </span>
               </button>
             )
           })}

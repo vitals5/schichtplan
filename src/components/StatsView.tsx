@@ -13,10 +13,12 @@ import {
 import { useApp } from '../context/AppContext'
 import {
   addDays,
-  formatGermanDateShort,
-  formatGermanMonthYear,
+  formatDateShort,
+  formatMonthYear,
+  formatWeekLabel,
   formatYmd,
   getIsoWeekNumber,
+  getMonthNamesShort,
   parseYmd,
   todayYmd,
 } from '../utils/timezone'
@@ -25,10 +27,10 @@ import {
   computeMonthlyWageSummary,
   computeMonthWeeklyBreakdown,
   computePeriodWorkStats,
-  formatCurrencyDe,
-  formatDaysDe,
-  formatHoursDe,
-  formatSignedHoursDe,
+  formatCurrency,
+  formatDays,
+  formatHours,
+  formatSignedHours,
   getIsoWeekRange,
   getMonthRange,
   getOvertimeHandlingLabel,
@@ -38,6 +40,8 @@ import {
 export function StatsView() {
   const {
     config,
+    language,
+    t,
     currentDate,
     setCurrentDate,
     statsYear,
@@ -49,6 +53,12 @@ export function StatsView() {
     yearStatsLoading,
     setActiveTab,
   } = useApp()
+
+  const monthNamesShort = getMonthNamesShort(language)
+  const formatShortRangeDate = (ymd: string) =>
+    language === 'en'
+      ? `${ymd.slice(8)} ${monthNamesShort[Math.max(0, Number(ymd.slice(5, 7)) - 1)] ?? ''}`
+      : `${ymd.slice(8)}.${ymd.slice(5, 7)}.`
 
   const [personFilter, setPersonFilter] = useState<'all' | string>('all')
 
@@ -96,13 +106,13 @@ export function StatsView() {
   if (config.persons.length === 0) {
     return (
       <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-6 text-center dark:border-[#2C3038] dark:bg-[#191B1F]">
-        <p className="text-sm font-semibold">Noch keine Haushaltsmitglieder angelegt.</p>
+        <p className="text-sm font-semibold">{t('stats.emptyPersons')}</p>
         <button
           type="button"
           onClick={() => setActiveTab('household')}
           className="mt-3 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
         >
-          Person im Haushalt anlegen
+          {t('stats.addPersonCta')}
         </button>
       </div>
     )
@@ -118,9 +128,9 @@ export function StatsView() {
               <BarChart3 className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-lg font-bold">Arbeitszeit, Urlaub &amp; Krankheit</h1>
+              <h1 className="text-lg font-bold">{t('stats.title')}</h1>
               <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                Ist- und geplante Arbeitsstunden gegen dein Soll, Urlaubskonto und Krankentage für {statsYear}.
+                {t('stats.subtitle', { year: statsYear })}
               </p>
             </div>
           </div>
@@ -128,7 +138,7 @@ export function StatsView() {
           <div className="flex flex-wrap items-center gap-2">
             {yearStatsLoading && (
               <span className="rounded-lg bg-[#F7F7F5] px-2.5 py-1 text-[11px] font-medium text-[#71717A] dark:bg-[#111214] dark:text-[#A1A1AA]">
-                Lade Jahresdaten…
+                {t('stats.loadingYear')}
               </span>
             )}
             <button
@@ -137,7 +147,7 @@ export function StatsView() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-xs font-semibold text-[#18181B] hover:border-[#2563EB]/40 dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]"
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-              <span>Soll &amp; Urlaub konfigurieren</span>
+              <span>{t('stats.configureCta')}</span>
             </button>
           </div>
         </div>
@@ -154,7 +164,7 @@ export function StatsView() {
                   : 'border-[#E5E4DF] bg-[#F7F7F5] text-[#52525B] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA]'
               }`}
             >
-              Alle ({config.persons.length})
+              {t('stats.allCount', { count: config.persons.length })}
             </button>
             {config.persons.map((person) => (
               <button
@@ -182,18 +192,18 @@ export function StatsView() {
               <button
                 type="button"
                 onClick={() => stepWeek(-1)}
-                aria-label="Vorherige Woche"
+                aria-label={t('stats.prevWeekAria')}
                 className="rounded-lg p-1 hover:bg-[#FFFFFF] dark:hover:bg-[#22252B]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <span className="min-w-[58px] text-center font-mono text-xs font-semibold tabular-nums">
-                KW {weekNumber}
+                {formatWeekLabel(weekNumber, language)}
               </span>
               <button
                 type="button"
                 onClick={() => stepWeek(1)}
-                aria-label="Nächste Woche"
+                aria-label={t('stats.nextWeekAria')}
                 className="rounded-lg p-1 hover:bg-[#FFFFFF] dark:hover:bg-[#22252B]"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -204,18 +214,18 @@ export function StatsView() {
               <button
                 type="button"
                 onClick={() => stepMonth(-1)}
-                aria-label="Vorheriger Monat"
+                aria-label={t('stats.prevMonthAria')}
                 className="rounded-lg p-1 hover:bg-[#FFFFFF] dark:hover:bg-[#22252B]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <span className="min-w-[116px] text-center text-xs font-semibold">
-                {formatGermanMonthYear(curYear, curMonth)}
+                {formatMonthYear(curYear, curMonth, language)}
               </span>
               <button
                 type="button"
                 onClick={() => stepMonth(1)}
-                aria-label="Nächster Monat"
+                aria-label={t('stats.nextMonthAria')}
                 className="rounded-lg p-1 hover:bg-[#FFFFFF] dark:hover:bg-[#22252B]"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -327,13 +337,19 @@ export function StatsView() {
 
         const sollRuleBadge =
           wc.targetMode === 'monthly_fixed'
-            ? `Fest ${formatHoursDe(wc.targetHoursPerMonth ?? 160)}/Monat`
-            : `${formatHoursDe(wc.targetHoursPerWeek)}/Wo · ${wc.targetDaysPerWeek} T · Tagessoll ${formatHoursDe(ent.dailyTargetHours)}`
+            ? t('stats.fixedMonthlyBadge', {
+                hours: formatHours(wc.targetHoursPerMonth ?? 160, language),
+              })
+            : t('stats.weeklyRuleBadge', {
+                hours: formatHours(wc.targetHoursPerWeek, language),
+                days: wc.targetDaysPerWeek,
+                daily: formatHours(ent.dailyTargetHours, language),
+              })
 
         const formatVacKpi = (days: number, hours: number) =>
           wc.vacationUnit === 'hours'
-            ? { main: formatHoursDe(hours), sub: formatDaysDe(days) }
-            : { main: formatDaysDe(days), sub: formatHoursDe(hours) }
+            ? { main: formatHours(hours, language), sub: formatDays(days, false, language) }
+            : { main: formatDays(days, false, language), sub: formatHours(hours, language) }
 
         const kpiTotal = formatVacKpi(ent.totalDays, ent.totalHours)
         const kpiTaken = formatVacKpi(
@@ -368,7 +384,10 @@ export function StatsView() {
                 </div>
               </div>
               <span className="rounded-lg bg-[#F7F7F5] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums dark:bg-[#111214]">
-                Jahressaldo {statsYear}: {formatSignedHoursDe(annual.annualBalanceHours)}
+                {t('stats.annualBalanceBadge', {
+                  year: statsYear,
+                  balance: formatSignedHours(annual.annualBalanceHours, language),
+                })}
               </span>
             </div>
 
@@ -376,19 +395,19 @@ export function StatsView() {
             <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
               <div className="mb-3 flex items-center gap-2">
                 <Clock className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
-                <h3 className="text-sm font-bold">Arbeitsstunden — Woche &amp; Monat</h3>
+                <h3 className="text-sm font-bold">{t('stats.workHoursTitle')}</h3>
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {[
                   {
-                    title: `Woche (KW ${weekNumber})`,
-                    subtitle: `${formatGermanDateShort(weekRange.startDate)} – ${formatGermanDateShort(weekRange.endDate)}`,
+                    title: t('stats.weekTitle', { week: formatWeekLabel(weekNumber, language) }),
+                    subtitle: `${formatDateShort(weekRange.startDate, language)} – ${formatDateShort(weekRange.endDate, language)}`,
                     stats: weekStats,
                   },
                   {
-                    title: `Monat (${formatGermanMonthYear(curYear, curMonth)})`,
-                    subtitle: `${formatGermanDateShort(monthRange.startDate)} – ${formatGermanDateShort(monthRange.endDate)}`,
+                    title: t('stats.monthTitle', { month: formatMonthYear(curYear, curMonth, language) }),
+                    subtitle: `${formatDateShort(monthRange.startDate, language)} – ${formatDateShort(monthRange.endDate, language)}`,
                     stats: monthStats,
                   },
                 ].map((box) => {
@@ -422,42 +441,44 @@ export function StatsView() {
                                 : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                           }`}
                         >
-                          Saldo {formatSignedHoursDe(s.balanceHours)}
+                          {t('stats.balanceLabel', {
+                            value: formatSignedHours(s.balanceHours, language),
+                          })}
                         </span>
                       </div>
 
                       <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                         <div className="rounded-lg bg-[#FFFFFF] p-2 dark:bg-[#191B1F]">
                           <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                            Ist
+                            {t('stats.actual')}
                           </div>
                           <div className="font-mono text-sm font-bold tabular-nums">
-                            {formatHoursDe(s.countedActualHours)}
+                            {formatHours(s.countedActualHours, language)}
                           </div>
                           <div className="font-mono text-[10px] text-[#71717A] dark:text-[#A1A1AA]">
-                            {formatDaysDe(s.actualWorkDays, true)}
+                            {formatDays(s.actualWorkDays, true, language)}
                           </div>
                         </div>
                         <div className="rounded-lg bg-[#FFFFFF] p-2 dark:bg-[#191B1F]">
                           <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                            Geplant
+                            {t('stats.planned')}
                           </div>
                           <div className="font-mono text-sm font-bold tabular-nums">
-                            +{formatHoursDe(s.countedPlannedHours)}
+                            +{formatHours(s.countedPlannedHours, language)}
                           </div>
                           <div className="font-mono text-[10px] text-[#71717A] dark:text-[#A1A1AA]">
-                            {formatDaysDe(s.plannedWorkDays, true)}
+                            {formatDays(s.plannedWorkDays, true, language)}
                           </div>
                         </div>
                         <div className="rounded-lg bg-[#FFFFFF] p-2 dark:bg-[#191B1F]">
                           <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                            Soll
+                            {t('stats.target')}
                           </div>
                           <div className="font-mono text-sm font-bold tabular-nums">
-                            {formatHoursDe(s.targetHours)}
+                            {formatHours(s.targetHours, language)}
                           </div>
                           <div className="font-mono text-[10px] text-[#71717A] dark:text-[#A1A1AA]">
-                            {formatDaysDe(s.targetDays, true)}
+                            {formatDays(s.targetDays, true, language)}
                           </div>
                         </div>
                       </div>
@@ -479,17 +500,31 @@ export function StatsView() {
                       </div>
 
                       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
-                        <span>Gesamt: {formatHoursDe(s.countedTotalHours)}</span>
+                        <span>
+                          {t('stats.totalLabel', {
+                            value: formatHours(s.countedTotalHours, language),
+                          })}
+                        </span>
                         {s.creditedAbsenceHours > 0 && (
                           <span>
-                            inkl. {formatHoursDe(s.creditedAbsenceHours)} Gutschrift (Urlaub/Krank)
+                            {t('stats.creditedAbsence', {
+                              value: formatHours(s.creditedAbsenceHours, language),
+                            })}
                           </span>
                         )}
                         {s.compTimeHours > 0 && (
-                          <span>ZA-Abbau: {formatHoursDe(s.compTimeHours)}</span>
+                          <span>
+                            {t('stats.compTimeUsed', {
+                              value: formatHours(s.compTimeHours, language),
+                            })}
+                          </span>
                         )}
                         {s.holidayDays > 0 && (
-                          <span>{formatDaysDe(s.holidayDays)} Feiertag abgezogen</span>
+                          <span>
+                            {t('stats.holidaysDeducted', {
+                              days: formatDays(s.holidayDays, false, language),
+                            })}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -504,76 +539,94 @@ export function StatsView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Euro className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       <span className="text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
-                        Voraussichtlicher Monatslohn ({formatGermanMonthYear(curYear, curMonth)})
+                        {t('stats.projectedMonthWage', {
+                          month: formatMonthYear(curYear, curMonth, language),
+                        })}
                       </span>
                       <span className="rounded-md bg-[#FFFFFF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#52525B] tabular-nums dark:bg-[#191B1F] dark:text-[#A1A1AA]">
-                        {formatCurrencyDe(monthlyWage.hourlyWage)}/h
+                        {formatCurrency(monthlyWage.hourlyWage, language)}/h
                       </span>
                     </div>
                     <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
-                      Überstunden: {getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true)}
+                      {t('stats.overtimeBadge', {
+                        mode: getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true, language),
+                      })}
                     </span>
                   </div>
 
                   <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
                       <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                        Voraussichtlich (Monat)
+                        {t('stats.projectedMonth')}
                       </div>
                       <div className="font-mono text-base font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
-                        {formatCurrencyDe(monthlyWage.projectedWage)}
+                        {formatCurrency(monthlyWage.projectedWage, language)}
                       </div>
                       <div className="font-mono text-[10px] text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
-                        {formatHoursDe(monthlyWage.billableHours)} vergütet
+                        {t('stats.paidHours', {
+                          hours: formatHours(monthlyWage.billableHours, language),
+                        })}
                       </div>
                     </div>
 
                     <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
                       <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                        Bisher verdient (Ist)
+                        {t('stats.earnedSoFar')}
                       </div>
                       <div className="font-mono text-base font-bold tabular-nums">
-                        {formatCurrencyDe(monthlyWage.actualEarnedWage)}
+                        {formatCurrency(monthlyWage.actualEarnedWage, language)}
                       </div>
                       <div className="font-mono text-[10px] text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
-                        {formatHoursDe(monthlyWage.actualBillableHours)} Ist
+                        {t('stats.actualHoursShort', {
+                          hours: formatHours(monthlyWage.actualBillableHours, language),
+                        })}
                       </div>
                     </div>
 
                     <div className="rounded-lg bg-[#FFFFFF] p-2.5 dark:bg-[#191B1F]">
                       <div className="text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                        Überstunden ({formatHoursDe(monthlyWage.monthlyOvertimeHours)})
+                        {t('stats.overtimeCardTitle', {
+                          hours: formatHours(monthlyWage.monthlyOvertimeHours, language),
+                        })}
                       </div>
                       <div className="font-mono text-base font-bold tabular-nums">
                         {monthlyWage.overtimeHandling === 'payout'
-                          ? `+${formatCurrencyDe(monthlyWage.overtimePayoutWage)}`
+                          ? `+${formatCurrency(monthlyWage.overtimePayoutWage, language)}`
                           : monthlyWage.overtimeHandling === 'time_account'
-                            ? formatSignedHoursDe(monthlyWage.timeAccountOvertimeHours)
-                            : '0,00 €'}
+                            ? formatSignedHours(monthlyWage.timeAccountOvertimeHours, language)
+                            : formatCurrency(0, language)}
                       </div>
                       <div className="font-mono text-[10px] text-[#71717A] dark:text-[#A1A1AA]">
                         {monthlyWage.overtimeHandling === 'payout'
-                          ? 'Am Monatsende ausbezahlt'
+                          ? t('stats.overtimePayoutSub')
                           : monthlyWage.overtimeHandling === 'time_account'
-                            ? 'Auf Stundenkonto'
-                            : 'Ohne Lohn / abgegolten'}
+                            ? t('stats.overtimeAccountSub')
+                            : t('stats.overtimeUnpaidSub')}
                       </div>
                     </div>
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
                     <span>
-                      Basis: {formatHoursDe(monthlyWage.paidRegularHours)} (
-                      {formatCurrencyDe(monthlyWage.baseWage)})
+                      {t('stats.wageBase', {
+                        hours: formatHours(monthlyWage.paidRegularHours, language),
+                        amount: formatCurrency(monthlyWage.baseWage, language),
+                      })}
                     </span>
                     {monthlyWage.paidCompTimeHours > 0 && (
-                      <span>inkl. {formatHoursDe(monthlyWage.paidCompTimeHours)} ZA</span>
+                      <span>
+                        {t('stats.wageCompTime', {
+                          hours: formatHours(monthlyWage.paidCompTimeHours, language),
+                        })}
+                      </span>
                     )}
                     {monthlyWage.overtimeHandling === 'payout' &&
                       monthlyWage.paidOvertimeHours > 0 && (
                         <span>
-                          Überstunden: +{formatHoursDe(monthlyWage.paidOvertimeHours)} (+
-                          {formatCurrencyDe(monthlyWage.overtimePayoutWage)})
+                          {t('stats.wageOvertimePayout', {
+                            hours: formatHours(monthlyWage.paidOvertimeHours, language),
+                            amount: formatCurrency(monthlyWage.overtimePayoutWage, language),
+                          })}
                         </span>
                       )}
                   </div>
@@ -582,14 +635,19 @@ export function StatsView() {
                 monthlyWage.overtimeHandling !== 'time_account' && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 px-3 py-2 text-xs text-[#52525B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#A1A1AA]">
                     <span>
-                      Überstunden-Regel: {getOvertimeHandlingLabel(monthlyWage.overtimeHandling)}
+                      {t('stats.overtimeRuleLabel', {
+                        mode: getOvertimeHandlingLabel(monthlyWage.overtimeHandling, false, language),
+                      })}
                     </span>
                     {monthlyWage.monthlyOvertimeHours > 0 && (
                       <span className="font-mono text-[11px] font-semibold tabular-nums">
-                        {formatHoursDe(monthlyWage.monthlyOvertimeHours)}{' '}
                         {monthlyWage.overtimeHandling === 'payout'
-                          ? 'am Monatsende zur Auszahlung'
-                          : 'ohne Lohn (nicht im Stundenkonto)'}
+                          ? t('stats.overtimeRulePayout', {
+                              hours: formatHours(monthlyWage.monthlyOvertimeHours, language),
+                            })
+                          : t('stats.overtimeRuleUnpaid', {
+                              hours: formatHours(monthlyWage.monthlyOvertimeHours, language),
+                            })}
                       </span>
                     )}
                   </div>
@@ -601,12 +659,12 @@ export function StatsView() {
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E5E4DF] text-[11px] text-[#71717A] dark:border-[#2C3038] dark:text-[#A1A1AA]">
-                      <th className="py-1.5 pr-2 font-semibold">KW</th>
-                      <th className="py-1.5 pr-2 font-semibold">Zeitraum</th>
-                      <th className="py-1.5 pr-2 text-right font-semibold">Ist</th>
-                      <th className="py-1.5 pr-2 text-right font-semibold">Geplant</th>
-                      <th className="py-1.5 pr-2 text-right font-semibold">Soll</th>
-                      <th className="py-1.5 text-right font-semibold">Saldo</th>
+                      <th className="py-1.5 pr-2 font-semibold">{t('stats.tableWeek')}</th>
+                      <th className="py-1.5 pr-2 font-semibold">{t('stats.tablePeriod')}</th>
+                      <th className="py-1.5 pr-2 text-right font-semibold">{t('stats.actual')}</th>
+                      <th className="py-1.5 pr-2 text-right font-semibold">{t('stats.planned')}</th>
+                      <th className="py-1.5 pr-2 text-right font-semibold">{t('stats.target')}</th>
+                      <th className="py-1.5 text-right font-semibold">{t('stats.tableBalance')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -616,20 +674,19 @@ export function StatsView() {
                         className="border-b border-[#E5E4DF]/60 last:border-b-0 dark:border-[#2C3038]/60"
                       >
                         <td className="py-1.5 pr-2 font-mono font-semibold">
-                          KW {row.weekNumber}
+                          {formatWeekLabel(row.weekNumber, language)}
                         </td>
                         <td className="py-1.5 pr-2 text-[#52525B] dark:text-[#A1A1AA]">
-                          {row.startDate.slice(8)}.{row.startDate.slice(5, 7)}. –{' '}
-                          {row.endDate.slice(8)}.{row.endDate.slice(5, 7)}.
+                          {formatShortRangeDate(row.startDate)} – {formatShortRangeDate(row.endDate)}
                         </td>
                         <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
-                          {formatHoursDe(row.stats.countedActualHours)}
+                          {formatHours(row.stats.countedActualHours, language)}
                         </td>
                         <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
-                          +{formatHoursDe(row.stats.countedPlannedHours)}
+                          +{formatHours(row.stats.countedPlannedHours, language)}
                         </td>
                         <td className="py-1.5 pr-2 text-right font-mono tabular-nums">
-                          {formatHoursDe(row.stats.targetHours)}
+                          {formatHours(row.stats.targetHours, language)}
                         </td>
                         <td
                           className={`py-1.5 text-right font-mono font-semibold tabular-nums ${
@@ -638,7 +695,7 @@ export function StatsView() {
                               : 'text-amber-700 dark:text-amber-300'
                           }`}
                         >
-                          {formatSignedHoursDe(row.stats.balanceHours)}
+                          {formatSignedHours(row.stats.balanceHours, language)}
                         </td>
                       </tr>
                     ))}
@@ -654,12 +711,16 @@ export function StatsView() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Palmtree className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    <h3 className="text-sm font-bold">Urlaubskonto ({statsYear})</h3>
+                    <h3 className="text-sm font-bold">
+                      {t('stats.vacationAccountTitle', { year: statsYear })}
+                    </h3>
                   </div>
                   <span className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                    Basis {formatDaysDe(ent.baseDays, true)}
+                    {t('stats.vacationBase', { days: formatDays(ent.baseDays, true, language) })}
                     {ent.carryOverDays > 0
-                      ? ` + ${formatDaysDe(ent.carryOverDays, true)} Rest`
+                      ? t('stats.vacationCarryOver', {
+                          days: formatDays(ent.carryOverDays, true, language),
+                        })
                       : ''}
                   </span>
                 </div>
@@ -667,22 +728,22 @@ export function StatsView() {
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {[
                     {
-                      label: 'Anspruch',
+                      label: t('stats.kpiEntitlement'),
                       data: kpiTotal,
                       tone: 'bg-[#F7F7F5] text-[#18181B] dark:bg-[#111214] dark:text-[#F4F4F5]',
                     },
                     {
-                      label: 'Genommen',
+                      label: t('stats.kpiTaken'),
                       data: kpiTaken,
                       tone: 'bg-rose-500/8 text-rose-800 dark:text-rose-200',
                     },
                     {
-                      label: 'Verplant',
+                      label: t('stats.kpiPlanned'),
                       data: kpiPlanned,
                       tone: 'bg-sky-500/10 text-sky-800 dark:text-sky-200',
                     },
                     {
-                      label: 'Offen',
+                      label: t('stats.kpiRemaining'),
                       data: kpiRemaining,
                       tone:
                         annual.remainingVacationDays < 0
@@ -707,34 +768,38 @@ export function StatsView() {
                   <div
                     className="h-full bg-rose-500 transition-all"
                     style={{ width: `${vacTakenPct}%` }}
-                    title={`Genommen: ${kpiTaken.main}`}
+                    title={`${t('stats.kpiTaken')}: ${kpiTaken.main}`}
                   />
                   <div
                     className="h-full bg-sky-500 transition-all"
                     style={{ width: `${vacPlannedPct}%` }}
-                    title={`Verplant: ${kpiPlanned.main}`}
+                    title={`${t('stats.kpiPlanned')}: ${kpiPlanned.main}`}
                   />
                   <div
                     className="h-full bg-emerald-500 transition-all"
                     style={{ width: `${vacRemPct}%` }}
-                    title={`Offen: ${kpiRemaining.main}`}
+                    title={`${t('stats.kpiRemaining')}: ${kpiRemaining.main}`}
                   />
                 </div>
 
                 {annual.remainingVacationDays < 0 && (
                   <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300">
                     <AlertTriangle className="h-3.5 w-3.5" />
-                    <span>Urlaubskonto um {formatDaysDe(Math.abs(annual.remainingVacationDays))} überplant.</span>
+                    <span>
+                      {t('stats.vacationOverbooked', {
+                        days: formatDays(Math.abs(annual.remainingVacationDays), false, language),
+                      })}
+                    </span>
                   </div>
                 )}
 
                 <div className="mt-3 space-y-1.5">
                   <div className="text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    Urlaubsblöcke {statsYear}
+                    {t('stats.vacationBlocksTitle', { year: statsYear })}
                   </div>
                   {annual.vacationBlocks.length === 0 ? (
                     <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                      Keine Urlaubstage in {statsYear} eingetragen.
+                      {t('stats.noVacationBlocks', { year: statsYear })}
                     </p>
                   ) : (
                     <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
@@ -746,8 +811,8 @@ export function StatsView() {
                           <div>
                             <span className="font-mono font-semibold">
                               {b.startDate === b.endDate
-                                ? `${b.startDate.slice(8)}.${b.startDate.slice(5, 7)}.`
-                                : `${b.startDate.slice(8)}.${b.startDate.slice(5, 7)}. – ${b.endDate.slice(8)}.${b.endDate.slice(5, 7)}.`}
+                                ? formatShortRangeDate(b.startDate)
+                                : `${formatShortRangeDate(b.startDate)} – ${formatShortRangeDate(b.endDate)}`}
                             </span>
                             <span className="ml-2 text-[#52525B] dark:text-[#A1A1AA]">
                               {b.summary}
@@ -756,8 +821,8 @@ export function StatsView() {
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-[11px] font-semibold tabular-nums">
                               {wc.vacationUnit === 'hours'
-                                ? formatHoursDe(b.hours)
-                                : formatDaysDe(b.days, true)}
+                                ? formatHours(b.hours, language)
+                                : formatDays(b.days, true, language)}
                             </span>
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -769,10 +834,10 @@ export function StatsView() {
                               }`}
                             >
                               {b.status === 'taken'
-                                ? 'Genommen'
+                                ? t('stats.blockTaken')
                                 : b.status === 'active'
-                                  ? 'Aktiv'
-                                  : 'Verplant'}
+                                  ? t('stats.blockActive')
+                                  : t('stats.blockPlanned')}
                             </span>
                           </div>
                         </div>
@@ -786,43 +851,44 @@ export function StatsView() {
               <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
                 <div className="flex items-center gap-2">
                   <HeartPulse className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-                  <h3 className="text-sm font-bold">Krankentage ({statsYear})</h3>
+                  <h3 className="text-sm font-bold">{t('stats.sickDaysTitle', { year: statsYear })}</h3>
                 </div>
 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <div className="rounded-xl bg-[#F7F7F5] p-2.5 dark:bg-[#111214]">
                     <div className="text-[10px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
-                      Akt. Monat
+                      {t('stats.currentMonth')}
                     </div>
                     <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                      {formatDaysDe(currentMonthSick)}
+                      {formatDays(currentMonthSick, false, language)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-rose-500/8 p-2.5 text-rose-800 dark:text-rose-200">
-                    <div className="text-[10px] font-semibold opacity-80">Arbeitstage</div>
+                    <div className="text-[10px] font-semibold opacity-80">{t('stats.workDays')}</div>
                     <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                      {formatDaysDe(annual.sickWorkDays)}
+                      {formatDays(annual.sickWorkDays, false, language)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-[#F7F7F5] p-2.5 dark:bg-[#111214]">
                     <div className="text-[10px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
-                      Kalendertage
+                      {t('stats.calendarDays')}
                     </div>
                     <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                      {formatDaysDe(annual.sickCalendarDays)}
+                      {formatDays(annual.sickCalendarDays, false, language)}
                     </div>
                   </div>
                 </div>
 
                 {annual.sickCalendarDays >= 42 && (
                   <p className="mt-2 rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-800 dark:text-amber-300">
-                    Hinweis: Ab 42 Kalendertagen je ununterbrochenem Krankheitsfall greift regulär die Entgeltfortzahlungsgrenze.
+                    {t('stats.sick42DayNotice')}
                   </p>
                 )}
 
                 {/* 12-month mini strip */}
                 <div className="mt-3 grid grid-cols-12 gap-1">
                   {annual.sickByMonth.map((m) => {
+                    const mLabel = monthNamesShort[m.month - 1] ?? m.label
                     const heightPct =
                       m.calendarDays > 0
                         ? Math.max(25, Math.round((m.calendarDays / maxMonthSickCal) * 100))
@@ -834,12 +900,16 @@ export function StatsView() {
                             <div
                               className="w-full rounded-xs bg-rose-500"
                               style={{ height: `${heightPct}%` }}
-                              title={`${m.label}: ${m.workDays} AT / ${m.calendarDays} KT`}
+                              title={t('stats.sickTooltip', {
+                                label: mLabel,
+                                workDays: m.workDays,
+                                calDays: m.calendarDays,
+                              })}
                             />
                           )}
                         </div>
                         <span className="text-[9px] text-[#71717A] dark:text-[#A1A1AA]">
-                          {m.label}
+                          {mLabel}
                         </span>
                       </div>
                     )
@@ -848,11 +918,11 @@ export function StatsView() {
 
                 <div className="mt-3 space-y-1.5">
                   <div className="text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    Krankheits-Zeiträume {statsYear}
+                    {t('stats.sickBlocksTitle', { year: statsYear })}
                   </div>
                   {annual.sickBlocks.length === 0 ? (
                     <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                      Keine Krankentage in {statsYear} eingetragen.
+                      {t('stats.noSickBlocks', { year: statsYear })}
                     </p>
                   ) : (
                     <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
@@ -863,11 +933,12 @@ export function StatsView() {
                         >
                           <span className="font-mono font-semibold">
                             {b.startDate === b.endDate
-                              ? `${b.startDate.slice(8)}.${b.startDate.slice(5, 7)}.`
-                              : `${b.startDate.slice(8)}.${b.startDate.slice(5, 7)}. – ${b.endDate.slice(8)}.${b.endDate.slice(5, 7)}.`}
+                              ? formatShortRangeDate(b.startDate)
+                              : `${formatShortRangeDate(b.startDate)} – ${formatShortRangeDate(b.endDate)}`}
                           </span>
                           <span className="font-mono text-[11px] text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
-                            {formatDaysDe(b.workDays, true)} Arbeit · {formatDaysDe(b.calendarDays, true)} Kal.
+                            {t('stats.sickBlockWork', { days: formatDays(b.workDays, true, language) })} ·{' '}
+                            {t('stats.sickBlockCal', { days: formatDays(b.calendarDays, true, language) })}
                           </span>
                         </div>
                       ))}
@@ -877,59 +948,71 @@ export function StatsView() {
               </div>
             </div>
 
-            {/* Card 4: Annual Time Account (Jahres-Zeitkonto) */}
+            {/* Card 4: Annual Time Account */}
             <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BarChart3 className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-                  <h3 className="text-sm font-bold">Jahres-Zeitkonto ({statsYear})</h3>
+                  <h3 className="text-sm font-bold">
+                    {t('stats.annualAccountTitle', { year: statsYear })}
+                  </h3>
                 </div>
                 <span className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                  Jahressoll {formatHoursDe(annual.yearPeriodStats.targetHours)}
+                  {t('stats.annualTarget', {
+                    hours: formatHours(annual.yearPeriodStats.targetHours, language),
+                  })}
                   {annual.yearPeriodStats.holidayDays > 0
-                    ? ` · ${annual.yearPeriodStats.holidayDays} Feiertag(e) abgezogen`
+                    ? t('stats.annualHolidaysDeducted', {
+                        count: annual.yearPeriodStats.holidayDays,
+                      })
                     : ''}
                   {annual.overtimeHandling !== 'time_account'
-                    ? ` · ÜS: ${getOvertimeHandlingLabel(annual.overtimeHandling, true)}`
+                    ? ` · ${t('household.overtimeShortPrefix', {
+                        mode: getOvertimeHandlingLabel(annual.overtimeHandling, true, language),
+                      })}`
                     : ''}
                 </span>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-xl bg-emerald-500/8 p-2.5 text-emerald-800 dark:text-emerald-200">
-                  <div className="text-[10px] font-semibold opacity-80">Ist-Stunden</div>
+                  <div className="text-[10px] font-semibold opacity-80">
+                    {t('stats.kpiActualHours')}
+                  </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatHoursDe(annual.yearPeriodStats.actualWorkHours)}
+                    {formatHours(annual.yearPeriodStats.actualWorkHours, language)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-sky-500/10 p-2.5 text-sky-800 dark:text-sky-200">
-                  <div className="text-[10px] font-semibold opacity-80">Geplant</div>
+                  <div className="text-[10px] font-semibold opacity-80">
+                    {t('stats.planned')}
+                  </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatHoursDe(annual.yearPeriodStats.plannedWorkHours)}
+                    {formatHours(annual.yearPeriodStats.plannedWorkHours, language)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#F7F7F5] p-2.5 dark:bg-[#111214]">
                   <div className="text-[10px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
-                    Gutschrift U/K
+                    {t('stats.kpiCreditAbsence')}
                   </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatHoursDe(annual.yearPeriodStats.creditedAbsenceHours)}
+                    {formatHours(annual.yearPeriodStats.creditedAbsenceHours, language)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#F7F7F5] p-2.5 dark:bg-[#111214]">
                   <div className="text-[10px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
-                    Vortrag
+                    {t('stats.kpiCarryOver')}
                   </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatSignedHoursDe(annual.overtimeCarryOverHours)}
+                    {formatSignedHours(annual.overtimeCarryOverHours, language)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#F7F7F5] p-2.5 dark:bg-[#111214]">
                   <div className="text-[10px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
-                    Jahressoll
+                    {t('stats.kpiAnnualTarget')}
                   </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatHoursDe(annual.yearPeriodStats.targetHours)}
+                    {formatHours(annual.yearPeriodStats.targetHours, language)}
                   </div>
                 </div>
                 <div
@@ -939,9 +1022,11 @@ export function StatsView() {
                       : 'bg-rose-500/12 text-rose-800 dark:text-rose-200'
                   }`}
                 >
-                  <div className="text-[10px] font-semibold opacity-80">Jahres-Saldo</div>
+                  <div className="text-[10px] font-semibold opacity-80">
+                    {t('stats.kpiAnnualBalance')}
+                  </div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums">
-                    {formatSignedHoursDe(annual.annualBalanceHours)}
+                    {formatSignedHours(annual.annualBalanceHours, language)}
                   </div>
                 </div>
               </div>
@@ -953,26 +1038,32 @@ export function StatsView() {
                   {annual.overtimeHandling === 'payout' &&
                     annual.paidOutOvertimeHours > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono font-medium text-emerald-700 tabular-nums dark:text-emerald-300">
-                        Ausbezahlte Überstunden ({statsYear}):{' '}
-                        {formatHoursDe(annual.paidOutOvertimeHours)}
+                        {t('stats.paidOutOvertimeAnnual', {
+                          year: statsYear,
+                          hours: formatHours(annual.paidOutOvertimeHours, language),
+                        })}
                         {annual.annualOvertimePayoutWage !== undefined
-                          ? ` (${formatCurrencyDe(annual.annualOvertimePayoutWage)})`
+                          ? ` (${formatCurrency(annual.annualOvertimePayoutWage, language)})`
                           : ''}
                       </span>
                     )}
                   {annual.overtimeHandling === 'unpaid' &&
                     annual.unpaidOvertimeHours > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-zinc-500/12 px-2 py-0.5 font-mono font-medium text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
-                        Unbezahlte Überstunden ({statsYear}):{' '}
-                        {formatHoursDe(annual.unpaidOvertimeHours)}
+                        {t('stats.unpaidOvertimeAnnual', {
+                          year: statsYear,
+                          hours: formatHours(annual.unpaidOvertimeHours, language),
+                        })}
                       </span>
                     )}
                   {annual.annualProjectedWage !== undefined && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 font-mono font-semibold text-emerald-800 tabular-nums dark:text-emerald-200">
                       <Euro className="h-3 w-3" />
                       <span>
-                        Voraussichtlicher Jahreslohn ({statsYear}):{' '}
-                        {formatCurrencyDe(annual.annualProjectedWage)}
+                        {t('stats.projectedAnnualWage', {
+                          year: statsYear,
+                          amount: formatCurrency(annual.annualProjectedWage, language),
+                        })}
                       </span>
                     </span>
                   )}

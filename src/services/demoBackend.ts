@@ -1,3 +1,4 @@
+import { getActiveRuntimeLanguage, translate } from '../i18n'
 import { DEFAULT_PERSONS, DEFAULT_PROFILES, DEFAULT_TIME_ZONE } from '../data/defaults'
 import type {
   AppConfig,
@@ -332,7 +333,8 @@ export class DemoBackend implements CalendarBackend {
     return {
       ok: true,
       version: 'Demo 2026.12',
-      locationName: 'Zuhause (Demo-Modus)',
+      locationName:
+        getActiveRuntimeLanguage() === 'en' ? 'Home (Demo Mode)' : 'Zuhause (Demo-Modus)',
       timeZone: DEFAULT_TIME_ZONE,
       calendars: baseCalendars,
       persons: [
@@ -498,7 +500,7 @@ export class DemoBackend implements CalendarBackend {
   async createCalendar(name: string, color?: string): Promise<ManagedCalendarInfo> {
     const cleanName = name.trim()
     if (!cleanName) {
-      throw new Error('Kalendername darf nicht leer sein.')
+      throw new Error(translate(getActiveRuntimeLanguage(), 'err.calendarNameEmpty'))
     }
     const managed = this.loadManagedCalendars()
     const baseSlug = slugifyDemoCalendarName(cleanName)
@@ -541,7 +543,9 @@ export class DemoBackend implements CalendarBackend {
     const managed = this.loadManagedCalendars()
     const next = managed.filter((c) => c.entityId !== clean && c.id !== clean)
     if (next.length === managed.length) {
-      throw new Error(`Verwalteter Demo-Kalender nicht gefunden: ${clean}`)
+      throw new Error(
+        translate(getActiveRuntimeLanguage(), 'err.demoCalendarNotFound', { id: clean }),
+      )
     }
     this.saveManagedCalendars(next)
     const store = this.loadStore()

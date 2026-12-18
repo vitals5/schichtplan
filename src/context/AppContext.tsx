@@ -8,35 +8,45 @@ import React, {
   useState,
 } from 'react'
 import {
-  createDefaultAppConfig,
+  createLocalizedDefaultAppConfig,
   DEFAULT_HEATING_CONFIG,
   PERSON_COLOR_SWATCHES,
 } from '../data/defaults'
+import {
+  resolveAppLanguage,
+  setActiveRuntimeLanguage,
+  translate,
+  type TranslationKey,
+} from '../i18n'
 import type { CalendarBackend, ExistingEventRef, WriteEventInput } from '../services/backendTypes'
 import { DemoBackend } from '../services/demoBackend'
 import { HAClient, normalizeBaseUrl } from '../services/haClient'
 import { HAPanelBackend } from '../services/haPanelBackend'
-import { getHAPanelBridge } from '../services/haPanelBridge'
+import { getHAPanelBridge, isStandaloneAndroidApp } from '../services/haPanelBridge'
 import {
   loadCachedEvents,
   loadCachedOverlays,
   loadStoredAppConfig,
   loadStoredConnection,
+  loadStoredLanguage,
   loadStoredTheme,
   normalizeAppConfig,
   saveCachedEvents,
   saveCachedOverlays,
   saveStoredAppConfig,
   saveStoredConnection,
+  saveStoredLanguage,
   saveStoredTheme,
 } from '../services/storage'
 import type {
   AppConfig,
+  AppLanguage,
   CalendarShiftEvent,
   HAConnectionConfig,
   HAConnectionTestResult,
   HADiscoveredEntity,
   HouseholdPerson,
+  LanguagePreference,
   ManagedCalendarInfo,
   OverlayCalendarConfig,
   OverlayEvent,
@@ -104,8 +114,13 @@ interface AppContextValue {
   config: AppConfig
   connection: HAConnectionConfig
   isHAPanel: boolean
+  isAndroidApp: boolean
   haPanelNarrow: boolean
   theme: ThemePreference
+  languagePreference: LanguagePreference
+  haPanelLanguage: string | null
+  language: AppLanguage
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string
   managedCalendars: ManagedCalendarInfo[]
   canCreateCalendars: boolean
   createCalendar: (name: string, color?: string) => Promise<ManagedCalendarInfo | null>
@@ -146,6 +161,7 @@ interface AppContextValue {
   setPaintMode: (enabled: boolean) => void
   setActiveStampProfileId: (id: string | 'eraser' | null) => void
   setTheme: (theme: ThemePreference) => void
+  setLanguagePreference: (pref: LanguagePreference) => void
   toggleHASidebar: () => void
   forceRefreshHASensors: () => Promise<void>
   dismissToast: (id: string) => void
@@ -340,6 +356,7 @@ function buildPersonsFromDiscoveredCalendars(
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const panelBridge = useMemo(() => getHAPanelBridge(), [])
   const isHAPanel = Boolean(panelBridge)
+  const isAndroidApp = useMemo(() => isStandaloneAndroidApp(), [])
 
   const [config, setConfig] = useState<AppConfig>(() => loadStoredAppConfig())
   const [connection, setConnection] = useState<HAConnectionConfig>(() => {
@@ -359,6 +376,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
   const [haPanelNarrow, setHaPanelNarrow] = useState<boolean>(
     () => panelBridge?.isNarrow() ?? false,
+  )
+  const [haPanelLanguage, setHaPanelLanguage] = useState<string | null>(
+    () => panelBridge?.getLanguage?.() ?? null,
+  )
+  const [languagePreference, setLanguagePreferenceState] = useState<LanguagePreference>(() =>
+    loadStoredLanguage(),
+  )
+  const browserLanguage =
+    typeof navigator !== 'undefined' ? (navigator.languages?.[0] ?? navigator.language) : null
+  const language: AppLanguage = useMemo(
+    () => resolveAppLanguage(languagePreference, haPanelLanguage, browserLanguage),
+    [browserLanguage, haPanelLanguage, languagePreference],
+  )
+  // Keep non-React service layer synchronized immediately during render and updates.
+  setActiveRuntimeLanguage(language)
+  const t = useCallback(
+    (key: TranslationKey, params?: Record<string, string | number>) =>
+      translate(language, key, params),
+    [language],
   )
   const isHAConfigured =
     connection.mode === 'ha_panel' ||
@@ -485,8 +521,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return panelBridge.subscribe((snap) => {
       setHaPanelDarkMode(snap.darkMode)
       setHaPanelNarrow(snap.narrow)
+      if (snap.language !== undefined) {
+        setHaPanelLanguage(snap.language ?? null)
+      }
     })
   }, [panelBridge])
+
+  useEffect(() => {
+    setActiveRuntimeLanguage(language)
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language
+      document.title = translate(language, 'app.documentTitle')
+    }
+  }, [language])
 
   // System dark mode listener
   useEffect(() => {
@@ -520,6 +567,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback((next: ThemePreference) => {
     setThemeState(next)
     saveStoredTheme(next)
+  }, [])
+
+  const setLanguagePreference = useCallback((next: LanguagePreference) => {
+    setLanguagePreferenceState(next)
+    saveStoredLanguage(next)
   }, [])
 
   const dismissToast = useCallback((id: string) => {
@@ -626,7 +678,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const msg =
               personErr instanceof Error && personErr.message
                 ? personErr.message
-                : `Kalender „${person.calendarEntityId}“ konnte nicht geladen werden.`
+                : t('err.calendarLoadFailed', { entityId: person.calendarEntityId })
             calendarFailures.push({
               personName: person.name,
               calendarEntityId: person.calendarEntityId,
@@ -691,7 +743,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLastSyncedAt(nowIso)
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Kalender konnten nicht geladen werden'
+      const msg = err instanceof Error ? err.message : t('err.calendarsLoadFailed')
       setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
       setSyncError(msg)
     }
@@ -902,7 +954,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (!disc.ok) {
           setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
-          setSyncError(disc.error ?? 'Verbindung zu Home Assistant fehlgeschlagen.')
+          setSyncError(disc.error ?? t('err.haConnectionFailed'))
           setBackendReady(true)
           return
         }
@@ -950,7 +1002,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (!cancelled) {
           const msg =
-            err instanceof Error ? err.message : 'Home-Assistant-Initialisierung fehlgeschlagen.'
+            err instanceof Error ? err.message : t('err.haConnectionFailed')
           setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
           setSyncError(msg)
           addToast('error', msg)
@@ -1001,8 +1053,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } catch (err) {
             const msg =
               err instanceof Error
-                ? `Konfiguration konnte nicht in HA gespeichert werden: ${err.message}`
-                : 'Speichern in HA fehlgeschlagen.'
+                ? t('err.configSaveFailed', { message: err.message })
+                : t('err.configSaveGeneric')
             setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
             setSyncError(msg)
             addToast('error', msg)
@@ -1068,7 +1120,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
         if (options?.showToast) {
-          addToast('success', 'Mit Home Assistant synchronisiert.')
+          addToast('success', t('toast.synced'))
         }
       })().finally(() => {
         syncInFlightRef.current = null
@@ -1259,7 +1311,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await backend.triggerRefresh()
     }
     await syncNow()
-    addToast('success', 'Home-Assistant-Sensoren aktualisiert.')
+    addToast('success', t('toast.haSensorsRefreshed'))
   }, [addToast, getBackend, syncNow])
 
   useEffect(() => {
@@ -1314,7 +1366,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           calendars: [],
           persons: [],
           climates: [],
-          error: 'Bitte Home Assistant URL und Access Token angeben.',
+          error: t('err.missingUrlOrToken'),
         }
       }
       const nextConn: HAConnectionConfig = {
@@ -1343,11 +1395,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetDemoData = useCallback(async () => {
     demoBackendRef.current.resetDemoData()
-    const def = createDefaultAppConfig()
+    const def = createLocalizedDefaultAppConfig(language)
     setConfig(def)
     await Promise.all([refreshCalendars(), refreshYearCalendars()])
-    addToast('info', 'Demo-Kalender und Standardprofile wurden zurückgesetzt.')
-  }, [addToast, refreshCalendars, refreshYearCalendars])
+    addToast('info', t('toast.demoReset'))
+  }, [addToast, language, refreshCalendars, refreshYearCalendars, t])
 
   const buildWriteInputFromProfile = useCallback(
     (
@@ -1548,7 +1600,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               await backend.createEvent(entityId, writeInput!)
             }
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Fehler beim Speichern'
+            const msg = err instanceof Error ? err.message : t('err.saveFailed')
             setSyncStatus(
               typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
             )
@@ -1624,7 +1676,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             seriesId,
           })
           return {
-            summary: input.summary.trim() || buildShiftSummary(input.shortCode, 'Schicht'),
+            summary:
+              input.summary.trim() ||
+              buildShiftSummary(input.shortCode, t('label.defaultShift')),
             description: serializeShiftPayload(payload),
             isAllDay: input.isAllDay,
             dtstart: ts.dtstart,
@@ -1680,9 +1734,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
-        addToast('success', 'Eintrag in Home Assistant gespeichert.')
+        addToast('success', t('toast.eventSaved'))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler beim Speichern'
+        const msg = err instanceof Error ? err.message : t('err.saveFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1728,9 +1782,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
-        addToast('success', 'Eintrag gelöscht.')
+        addToast('success', t('toast.eventDeleted'))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler beim Löschen'
+        const msg = err instanceof Error ? err.message : t('err.deleteFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1760,7 +1814,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         doesEventOwnDate(ev, dateStr),
       )
       if (!evA && !evB) {
-        addToast('info', 'Keine Schichten zum Tauschen an diesem Tag vorhanden.')
+        addToast('info', t('toast.noShiftsToSwap'))
         return
       }
 
@@ -1814,9 +1868,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
-        addToast('success', `Schicht zwischen ${personA.name} und ${personB.name} getauscht.`)
+        addToast('success', t('toast.swapped', { a: personA.name, b: personB.name }))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler beim Schicht-Tausch'
+        const msg = err instanceof Error ? err.message : t('err.swapFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1857,13 +1911,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           person.id,
           today,
           today,
-          'Kurzfristige Änderung (Heute)',
+          t('label.quickChangeToday'),
         )
         await backend.createEvent(entityId, writeInput)
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
-        addToast('success', `${person.name}: Heute als "${profile.name}" eingetragen.`)
+        addToast('success', t('toast.quickHomeSaved', { name: person.name, profile: profile.name }))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler bei Schnelländerung'
+        const msg = err instanceof Error ? err.message : t('err.quickHomeFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1915,14 +1969,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await Promise.all([refreshCalendars(), refreshYearCalendars()])
         const skippedNote =
           plan.skippedDays.length > 0
-            ? ` (${plan.skippedDays.length} bestehende Tage geschützt)`
+            ? t('toast.seriesSkippedNote', { count: plan.skippedDays.length })
             : ''
         addToast(
           'success',
-          `${plan.creates.length} Einträge für ${person.name} gespeichert${skippedNote}.`,
+          t('toast.seriesSaved', {
+            count: plan.creates.length,
+            name: person.name,
+            skippedNote,
+          }),
         )
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler beim Serien-Import'
+        const msg = err instanceof Error ? err.message : t('err.seriesImportFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1942,12 +2000,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (name: string, color?: string): Promise<ManagedCalendarInfo | null> => {
       const cleanName = name.trim()
       if (!cleanName) {
-        addToast('error', 'Bitte einen Kalendernamen eingeben.')
+        addToast('error', t('err.calendarNameRequired'))
         return null
       }
       const backend = getBackend()
       if (!backend.createCalendar) {
-        addToast('error', 'Dieses Backend unterstützt keine Kalender-Erstellung.')
+        addToast('error', t('err.calendarCreateUnsupported'))
         return null
       }
       setSyncStatus('syncing')
@@ -1975,11 +2033,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           prev[created.entityId] ? prev : { ...prev, [created.entityId]: [] },
         )
         setSyncStatus('synced')
-        addToast('success', `Kalender „${created.name}“ (${created.entityId}) angelegt.`)
+        addToast(
+          'success',
+          t('toast.calendarCreated', { name: created.name, entityId: created.entityId }),
+        )
         void testConnectionAndDiscover().catch(() => undefined)
         return created
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Kalender konnte nicht angelegt werden.'
+        const msg = err instanceof Error ? err.message : t('err.calendarCreateFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -1995,7 +2056,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!clean) return false
       const backend = getBackend()
       if (!backend.deleteCalendar) {
-        addToast('error', 'Dieses Backend unterstützt keine Kalender-Löschung.')
+        addToast('error', t('err.calendarDeleteUnsupported'))
         return false
       }
       setSyncStatus('syncing')
@@ -2019,11 +2080,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           overlays: prev.overlays.filter((o) => o.entityId !== clean),
         }))
         setSyncStatus('synced')
-        addToast('info', `Kalender ${clean} gelöscht.`)
+        addToast('info', t('toast.calendarDeleted', { entityId: clean }))
         void testConnectionAndDiscover().catch(() => undefined)
         return true
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Kalender konnte nicht gelöscht werden.'
+        const msg = err instanceof Error ? err.message : t('err.calendarDeleteFailed')
         setSyncStatus('error')
         setSyncError(msg)
         addToast('error', msg)
@@ -2132,6 +2193,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         heating: config.heating ?? DEFAULT_HEATING_CONFIG,
         timeZone: config.timeZone,
         haLiveSensors,
+        lang: language,
       }),
     [
       config.heating,
@@ -2139,6 +2201,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       config.timeZone,
       eventsByCalendar,
       haLiveSensors,
+      language,
       nowTickMs,
       realPersonStates,
     ],
@@ -2148,8 +2211,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     config,
     connection,
     isHAPanel,
+    isAndroidApp,
     haPanelNarrow,
     theme,
+    languagePreference,
+    haPanelLanguage,
+    language,
+    t,
     managedCalendars,
     canCreateCalendars,
     createCalendar,
@@ -2189,6 +2257,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPaintMode,
     setActiveStampProfileId,
     setTheme,
+    setLanguagePreference,
     toggleHASidebar,
     forceRefreshHASensors,
     dismissToast,

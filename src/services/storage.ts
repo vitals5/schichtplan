@@ -14,12 +14,14 @@ import type {
   HeatingAutomationConfig,
   OverlayEvent,
   PersonWorkConfig,
+  LanguagePreference,
   ThemePreference,
 } from '../types'
 
 const CONFIG_KEY = 'schichtplan_app_config_v1'
 const CONNECTION_KEY = 'schichtplan_ha_connection_v1'
 const THEME_KEY = 'schichtplan_theme_pref_v1'
+const LANGUAGE_KEY = 'schichtplan_lang_pref_v1'
 const EVENTS_CACHE_KEY = 'schichtplan_events_cache_v1'
 const OVERLAY_CACHE_KEY = 'schichtplan_overlay_cache_v1'
 
@@ -234,6 +236,16 @@ export function loadStoredTheme(): ThemePreference {
 
 export function saveStoredTheme(theme: ThemePreference): void {
   safeStorage()?.setItem(THEME_KEY, theme)
+}
+
+export function loadStoredLanguage(): LanguagePreference {
+  const raw = safeStorage()?.getItem(LANGUAGE_KEY)
+  if (raw === 'de' || raw === 'en' || raw === 'auto') return raw
+  return 'auto'
+}
+
+export function saveStoredLanguage(pref: LanguagePreference): void {
+  safeStorage()?.setItem(LANGUAGE_KEY, pref)
 }
 
 export function loadCachedEvents(): Record<string, CalendarShiftEvent[]> {

@@ -24,10 +24,10 @@ import { doesEventOwnDate } from '../utils/rotation'
 import {
   addDays,
   buildEventTimestamps,
-  formatGermanDateShort,
+  formatDateShort,
   isNightShiftTimes,
 } from '../utils/timezone'
-import { formatHoursDe, round2 } from '../utils/workStats'
+import { formatHours, round2 } from '../utils/workStats'
 import { NumberInput } from './NumberInput'
 
 interface DayDetailModalProps {
@@ -55,6 +55,8 @@ interface EditorState {
 export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
   const {
     config,
+    language,
+    t,
     eventsByCalendar,
     overlayEvents,
     saveSingleDayEvent,
@@ -88,8 +90,9 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
         config.persons,
         eventsByCalendar,
         config.timeZone,
+        language,
       ),
-    [config.persons, config.timeZone, eventsByCalendar, dateStr],
+    [config.persons, config.timeZone, eventsByCalendar, dateStr, language],
   )
 
   const prevDate = addDays(dateStr, -1)
@@ -101,8 +104,8 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
       profileId: defaultProfile?.id ?? 'early',
       summary: defaultProfile
         ? buildShiftSummary(defaultProfile.shortCode, defaultProfile.name)
-        : 'F - Frühschicht',
-      shortCode: defaultProfile?.shortCode ?? 'F',
+        : t('dayModal.defaultEarlySummary'),
+      shortCode: defaultProfile?.shortCode ?? t('dayModal.defaultEarlyCode'),
       isAllDay: defaultProfile?.isAllDay ?? false,
       startTime: defaultProfile?.startTime ?? '06:00',
       endTime: defaultProfile?.endTime ?? '14:00',
@@ -262,7 +265,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Tagesdetails ${formatGermanDateShort(dateStr)}`}
+      aria-label={t('dayModal.aria', { date: formatDateShort(dateStr, language) })}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
@@ -274,7 +277,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
         <div className="flex items-center justify-between border-b border-[#E5E4DF] px-4 py-3.5 sm:px-5 dark:border-[#2C3038]">
           <div>
             <h2 className="text-base font-bold sm:text-lg">
-              {formatGermanDateShort(dateStr)}
+              {formatDateShort(dateStr, language)}
             </h2>
             <p className="font-mono text-xs text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
               {forecast.formattedLabel}
@@ -283,7 +286,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Dialog schließen"
+            aria-label={t('dayModal.closeAria')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA] dark:hover:bg-[#22252B]"
           >
             <X className="h-4 w-4" />
@@ -318,7 +321,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
             <div className="space-y-4 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/70 p-4 dark:border-[#2C3038] dark:bg-[#111214]/70">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold">
-                  {editor.existingEvent ? 'Eintrag bearbeiten' : 'Schicht eintragen'} ·{' '}
+                  {editor.existingEvent ? t('dayModal.editTitle') : t('dayModal.newTitle')} ·{' '}
                   {config.persons.find((p) => p.id === editor.personId)?.name}
                 </h3>
                 <button
@@ -326,7 +329,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   onClick={() => setEditor(null)}
                   className="text-xs font-medium text-[#71717A] hover:text-[#18181B] dark:hover:text-[#F4F4F5]"
                 >
-                  Zurück zur Übersicht
+                  {t('dayModal.backToOverview')}
                 </button>
               </div>
 
@@ -334,7 +337,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               {isMultiDayOrSeries(editor.existingEvent) && (
                 <div className="rounded-xl border border-amber-300/80 bg-amber-50/80 p-3 dark:border-amber-800/60 dark:bg-amber-950/30">
                   <p className="mb-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                    Dieser Eintrag ist Teil eines mehrtägigen Zeitraums / einer Serie:
+                    {t('dayModal.seriesPrompt')}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -346,7 +349,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                           : 'border-[#E5E4DF] bg-white text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
                       }`}
                     >
-                      Nur diesen Tag ändern
+                      {t('dayModal.scopeSingle')}
                     </button>
                     <button
                       type="button"
@@ -357,7 +360,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                           : 'border-[#E5E4DF] bg-white text-[#52525B] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]'
                       }`}
                     >
-                      Gesamten Zeitraum / Serie
+                      {t('dayModal.scopeSeries')}
                     </button>
                   </div>
                 </div>
@@ -366,7 +369,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               {/* Quick Profile Selector */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                  Vorlage wählen (Ad-hoc Anpassung darunter möglich)
+                  {t('dayModal.chooseTemplate')}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {config.profiles.map((p) => {
@@ -402,7 +405,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                    Kalender-Titel (summary)
+                    {t('dayModal.summaryLabel')}
                   </label>
                   <input
                     type="text"
@@ -413,7 +416,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                    Kürzel (1–3 Zeichen)
+                    {t('dayModal.shortCodeLabel')}
                   </label>
                   <input
                     type="text"
@@ -443,7 +446,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     }
                     className="h-4 w-4 rounded accent-[#2563EB]"
                   />
-                  <span>Ganztägiges Ereignis</span>
+                  <span>{t('dayModal.allDayLabel')}</span>
                 </label>
 
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -455,7 +458,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     }
                     className="h-4 w-4 rounded accent-[#059669]"
                   />
-                  <span>Person ist zu Hause (isHomePresence)</span>
+                  <span>{t('dayModal.homePresenceLabel')}</span>
                 </label>
               </div>
 
@@ -465,7 +468,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Startzeit
+                        {t('dayModal.startTime')}
                       </label>
                       <input
                         type="time"
@@ -476,7 +479,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Endzeit
+                        {t('dayModal.endTime')}
                       </label>
                       <input
                         type="time"
@@ -487,7 +490,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Pause (Min.)
+                        {t('profiles.breakMin')}
                       </label>
                       <NumberInput
                         min={0}
@@ -506,7 +509,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Anfahrt (Min.)
+                        {t('profiles.commuteBefore')}
                       </label>
                       <NumberInput
                         min={0}
@@ -525,7 +528,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        Rückfahrt (Min.)
+                        {t('profiles.commuteAfter')}
                       </label>
                       <NumberInput
                         min={0}
@@ -546,14 +549,20 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB]/10 px-2.5 py-1 text-xs font-semibold text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
                       <Clock className="h-3.5 w-3.5" />
-                      <span>Netto-Arbeitszeit: {formatHoursDe(editorNetHours)}</span>
+                      <span>
+                        {t('profiles.netWorkTime', {
+                          hours: formatHours(editorNetHours, language),
+                        })}
+                      </span>
                     </span>
                     {isNightShiftTimes(editor.startTime, editor.endTime) && (
                       <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E]/12 px-2.5 py-1 text-xs font-medium text-[#0F766E] dark:text-teal-300">
                         <Moon className="h-3.5 w-3.5" />
                         <span>
-                          Nachtschicht erkannt: Event endet am Folgetag ({addDays(dateStr, 1)}) um{' '}
-                          {editor.endTime} Uhr
+                          {t('dayModal.nightShiftDetected', {
+                            date: addDays(dateStr, 1),
+                            time: editor.endTime,
+                          })}
                         </span>
                       </div>
                     )}
@@ -564,13 +573,13 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               {/* Notes */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                  Notiz (z. B. Überstunden, Tauschgrund)
+                  {t('dayModal.notesLabel')}
                 </label>
                 <input
                   type="text"
                   value={editor.notes}
                   onChange={(e) => setEditor({ ...editor, notes: e.target.value })}
-                  placeholder="Optional…"
+                  placeholder={t('dayModal.notesPlaceholder')}
                   className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#191B1F]"
                 />
               </div>
@@ -584,9 +593,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                 >
                   <Code2 className="h-3.5 w-3.5" />
                   <span>
-                    {showJsonPreview
-                      ? 'HA JSON-Vorschau ausblenden'
-                      : 'HA JSON-Vorschau anzeigen (Event-Schema)'}
+                    {showJsonPreview ? t('dayModal.hideJson') : t('dayModal.showJson')}
                   </span>
                 </button>
                 {showJsonPreview && previewJsonData && (
@@ -602,7 +609,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   onClick={() => setEditor(null)}
                   className="rounded-lg border border-[#E5E4DF] px-3.5 py-2 text-xs font-semibold text-[#52525B] hover:bg-[#FFFFFF] dark:border-[#2C3038] dark:text-[#A1A1AA]"
                 >
-                  Abbrechen
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -610,7 +617,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                   onClick={() => void handleSaveEditor()}
                   className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
                 >
-                  {busy ? 'Speichern…' : 'In Home Assistant speichern'}
+                  {busy ? t('common.saving') : t('dayModal.saveToHa')}
                 </button>
               </div>
             </div>
@@ -620,7 +627,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               {deleteTarget && (
                 <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 dark:border-rose-900/60 dark:bg-rose-950/40">
                   <p className="text-xs font-bold text-rose-900 dark:text-rose-200">
-                    "{deleteTarget.summary}" löschen?
+                    {t('dayModal.deletePrompt', { summary: deleteTarget.summary })}
                   </p>
                   {isMultiDayOrSeries(deleteTarget) && (
                     <div className="mt-2 grid grid-cols-2 gap-2">
@@ -633,7 +640,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                             : 'border-rose-200 bg-white text-rose-900 dark:border-rose-800 dark:bg-[#191B1F] dark:text-rose-200'
                         }`}
                       >
-                        Nur diesen Tag ({dateStr})
+                        {t('dayModal.deleteSingle', { date: dateStr })}
                       </button>
                       <button
                         type="button"
@@ -644,7 +651,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                             : 'border-rose-200 bg-white text-rose-900 dark:border-rose-800 dark:bg-[#191B1F] dark:text-rose-200'
                         }`}
                       >
-                        Gesamten Zeitraum / Serie
+                        {t('dayModal.deleteSeries')}
                       </button>
                     </div>
                   )}
@@ -654,7 +661,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       onClick={() => setDeleteTarget(null)}
                       className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 dark:border-rose-800 dark:bg-[#191B1F] dark:text-rose-200"
                     >
-                      Abbrechen
+                      {t('common.cancel')}
                     </button>
                     <button
                       type="button"
@@ -662,7 +669,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       onClick={() => void handleConfirmDelete()}
                       className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                     >
-                      {busy ? 'Lösche…' : 'Endgültig löschen'}
+                      {busy ? t('dayModal.deleting') : t('dayModal.deleteConfirm')}
                     </button>
                   </div>
                 </div>
@@ -708,7 +715,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B]"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>Eintrag</span>
+                          <span>{t('dayModal.addEntry')}</span>
                         </button>
                       </div>
 
@@ -718,16 +725,17 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                           className="mt-2.5 flex items-center justify-between rounded-lg border border-dashed border-[#D4D2CB] px-3 py-2 text-xs text-[#52525B] dark:border-[#3B404B] dark:text-[#A1A1AA]"
                         >
                           <span>
-                            ↳ Auslaufende Nachtschicht vom Vortag ({tail.summary}) bis{' '}
+                            {t('dayModal.nightTailPrefix', { summary: tail.summary })}
                             <strong className="font-mono tabular-nums">{tail.endTime}</strong>{' '}
-                            {tail.commuteAfterMin > 0 && `(+${tail.commuteAfterMin}m Rückfahrt)`}
+                            {tail.commuteAfterMin > 0 &&
+                              t('dayModal.nightTailCommute', { min: tail.commuteAfterMin })}
                           </span>
                         </div>
                       ))}
 
                       {owned.length === 0 ? (
                         <p className="mt-2.5 text-xs text-[#71717A] dark:text-[#71717A]">
-                          Keine Schicht für diesen Tag eingetragen.
+                          {t('dayModal.noShift')}
                         </p>
                       ) : (
                         <div className="mt-2.5 space-y-2">
@@ -759,26 +767,32 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                                       }`}
                                     >
                                       <Home className="h-3 w-3" />
-                                      {ev.isHomePresence ? 'Zu Hause' : 'Abwesend'}
+                                      {ev.isHomePresence ? t('common.home') : t('common.away')}
                                     </span>
                                   </div>
                                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
                                     <span>
                                       {ev.isAllDay
                                         ? ev.startDate === ev.endDate
-                                          ? 'Ganztägig'
-                                          : `Ganztägig (${ev.startDate} bis ${ev.endDate})`
-                                        : `${ev.startTime} – ${ev.endTime}${ev.isNightShift ? ' (+1 Tag)' : ''}`}
+                                          ? t('common.allDay')
+                                          : t('dayModal.allDayRange', {
+                                              start: ev.startDate,
+                                              end: ev.endDate,
+                                            })
+                                        : `${ev.startTime} – ${ev.endTime}${ev.isNightShift ? ` (${t('common.plusOneDay')})` : ''}`}
                                     </span>
                                     {(ev.commuteBeforeMin > 0 || ev.commuteAfterMin > 0) && (
                                       <span>
-                                        Fahrzeit: -{ev.commuteBeforeMin}m / +{ev.commuteAfterMin}m
+                                        {t('dayModal.commuteLabel', {
+                                          before: ev.commuteBeforeMin,
+                                          after: ev.commuteAfterMin,
+                                        })}
                                       </span>
                                     )}
                                   </div>
                                   {ev.notes && (
                                     <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                                      Notiz: {ev.notes}
+                                      {t('dayModal.notePrefix', { note: ev.notes })}
                                     </p>
                                   )}
                                 </div>
@@ -790,7 +804,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                                     className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] px-2.5 py-1.5 text-xs font-medium hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
-                                    <span>Ändern</span>
+                                    <span>{t('dayModal.editBtn')}</span>
                                   </button>
                                   <button
                                     type="button"
@@ -798,7 +812,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                                       setDeleteScope('single')
                                       setDeleteTarget(ev)
                                     }}
-                                    aria-label="Eintrag löschen"
+                                    aria-label={t('dayModal.deleteEntryAria')}
                                     className="inline-flex items-center justify-center rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -814,12 +828,12 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                 })}
               </div>
 
-              {/* Schicht-Tausch */}
+              {/* Shift Swap */}
               {config.persons.length >= 2 && (
                 <div className="rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] p-3.5 dark:border-[#2C3038] dark:bg-[#191B1F]">
                   <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#18181B] dark:text-[#F4F4F5]">
                     <ArrowLeftRight className="h-3.5 w-3.5 text-[#2563EB]" />
-                    <span>Schicht-Tausch für diesen Tag</span>
+                    <span>{t('dayModal.swapTitle')}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
@@ -851,7 +865,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       onClick={() => void handleSwap()}
                       className="rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold hover:bg-[#F7F7F5] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B]"
                     >
-                      Tauschen
+                      {t('dayModal.swapBtn')}
                     </button>
                   </div>
                 </div>

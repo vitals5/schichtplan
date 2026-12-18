@@ -1,5 +1,6 @@
 import type {
   AppConfig,
+  AppLanguage,
   HAConnectionConfig,
   HeatingAutomationConfig,
   HouseholdPerson,
@@ -56,13 +57,15 @@ export function inferProfileCategory(
   const id = String(profile.id ?? '').toLowerCase()
   const code = String(profile.shortCode ?? '').toUpperCase()
   const name = String(profile.name ?? '').toLowerCase()
-  if (id.includes('sick') || code === 'K' || name.includes('krank')) return 'sick'
-  if (id.includes('sonderurlaub') || name.includes('sonderurlaub')) return 'special_leave'
+  if (id.includes('sick') || code === 'K' || name.includes('krank') || name.includes('sick') || name.includes('ill')) return 'sick'
+  if (id.includes('sonderurlaub') || name.includes('sonderurlaub') || name.includes('special leave') || name.includes('special')) return 'special_leave'
   if (
     id.includes('vacation') ||
     code === 'U' ||
     code === 'UH' ||
-    name.includes('urlaub')
+    name.includes('urlaub') ||
+    name.includes('vacation') ||
+    name.includes('holiday')
   ) {
     return 'vacation'
   }
@@ -71,11 +74,23 @@ export function inferProfileCategory(
     code === 'ZA' ||
     name.includes('überstunden') ||
     name.includes('gleit') ||
-    name.includes('zeitausgleich')
+    name.includes('zeitausgleich') ||
+    name.includes('comp') ||
+    name.includes('overtime') ||
+    name.includes('flex')
   ) {
     return 'comp_time'
   }
-  if (id === 'off' || code === 'FR' || name === 'frei' || name.startsWith('frei ')) {
+  if (
+    id === 'off' ||
+    code === 'FR' ||
+    name === 'frei' ||
+    name.startsWith('frei ') ||
+    name === 'off' ||
+    name.startsWith('off ') ||
+    name === 'free' ||
+    name.startsWith('day off')
+  ) {
     return 'off'
   }
   return 'work'
@@ -345,6 +360,41 @@ export function createDefaultAppConfig(): AppConfig {
       ...DEFAULT_HEATING_CONFIG,
       climateEntities: [...DEFAULT_HEATING_CONFIG.climateEntities],
     },
+  }
+}
+
+export function createLocalizedDefaultAppConfig(lang: AppLanguage = 'de'): AppConfig {
+  const base = createDefaultAppConfig()
+  if (lang !== 'en') return base
+  const profileNames: Record<string, { name: string; shortCode?: string }> = {
+    early: { name: 'Early shift', shortCode: 'E' },
+    late: { name: 'Late shift', shortCode: 'L' },
+    night: { name: 'Night shift', shortCode: 'N' },
+    homeoffice: { name: 'Home office', shortCode: 'HO' },
+    vacation_away: { name: 'Vacation (away)', shortCode: 'V' },
+    vacation_home: { name: 'Vacation (home)', shortCode: 'VH' },
+    off: { name: 'Day off', shortCode: 'OFF' },
+    sick: { name: 'Sick', shortCode: 'S' },
+  }
+  const patternNames: Record<string, string> = {
+    mo_fr_early: 'Mon–Fri Early (5+2)',
+    conti_8: 'Continuous (E-E-L-L-N-N-Off-Off)',
+    weekly_fs: 'Weekly Early / Late',
+  }
+  return {
+    ...base,
+    profiles: base.profiles.map((p) => {
+      const override = profileNames[p.id]
+      return override
+        ? { ...p, name: override.name, shortCode: override.shortCode ?? p.shortCode }
+        : p
+    }),
+    overlays: base.overlays.map((o) =>
+      o.entityId === 'calendar.feiertage_bayern' ? { ...o, name: 'Public Holidays (Bavaria)' } : o,
+    ),
+    rotationPatterns: base.rotationPatterns.map((r) =>
+      patternNames[r.id] ? { ...r, name: patternNames[r.id] } : r,
+    ),
   }
 }
 

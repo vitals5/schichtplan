@@ -1,29 +1,29 @@
 create_calendar:
-  name: Kalender anlegen
-  description: Legt einen neuen beschreibbaren SchichtPlan-Kalender in Home Assistant an.
+  name: Create calendar
+  description: Creates a new writable SchichtPlan calendar in Home Assistant.
   fields:
     name:
-      name: Kalendername
-      description: Anzeigename des neuen Kalenders (z. B. "Schicht Viktor").
+      name: Calendar name
+      description: Display name for the new calendar (e.g. "Schicht Viktor").
       required: true
       example: "Schicht Viktor"
       selector:
         text:
     color:
-      name: Farbe
-      description: Optionaler Hex-Farbcode (z. B. "#2563EB").
+      name: Color
+      description: Optional hex color code (e.g. "#2563EB").
       required: false
       example: "#2563EB"
       selector:
         text:
 
 delete_calendar:
-  name: Kalender löschen
-  description: Entfernt einen von SchichtPlan angelegten Kalender aus Home Assistant.
+  name: Delete calendar
+  description: Removes a calendar created by SchichtPlan from Home Assistant.
   fields:
     entity_id:
-      name: Kalender-Entität
-      description: Entitäts-ID des zu löschenden Kalenders (z. B. calendar.schicht_viktor).
+      name: Calendar entity
+      description: Entity ID of the calendar to remove (e.g. calendar.schicht_viktor).
       required: true
       example: "calendar.schicht_viktor"
       selector:

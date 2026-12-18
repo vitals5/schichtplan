@@ -81,10 +81,11 @@ class AppConfigTest {
     }
 
     @Test
-    fun launchModeFromString_defaultsToCompanionWithFallback() {
-        assertEquals(LaunchMode.WEBVIEW_ONLY, LaunchMode.fromString("webview_only"))
+    fun launchModeFromString_defaultsToWebViewOnly() {
+        assertEquals(LaunchMode.COMPANION_WITH_FALLBACK, LaunchMode.fromString("companion_with_fallback"))
+        assertEquals(LaunchMode.COMPANION_WITH_FALLBACK, LaunchMode.fromString("COMPANION_WITH_FALLBACK"))
         assertEquals(LaunchMode.WEBVIEW_ONLY, LaunchMode.fromString("WEBVIEW_ONLY"))
-        assertEquals(LaunchMode.COMPANION_WITH_FALLBACK, LaunchMode.fromString(null))
-        assertEquals(LaunchMode.COMPANION_WITH_FALLBACK, LaunchMode.fromString("unknown"))
+        assertEquals(LaunchMode.WEBVIEW_ONLY, LaunchMode.fromString(null))
+        assertEquals(LaunchMode.WEBVIEW_ONLY, LaunchMode.fromString("unknown"))
     }
 }

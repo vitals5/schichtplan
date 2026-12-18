@@ -2,6 +2,7 @@ export interface HAPanelStateSnapshot {
   ready: boolean
   darkMode: boolean
   narrow: boolean
+  language?: string | null
 }
 
 export interface HAPanelRawState {
@@ -36,16 +37,42 @@ export interface HAPanelBridge {
     target?: Record<string, unknown>,
   ): Promise<unknown>
   getDarkMode(): boolean
+  getLanguage?(): string | null
   isNarrow(): boolean
   toggleSidebar(): void
   subscribe(cb: (snapshot: HAPanelStateSnapshot) => void): () => void
   subscribeEvents?: (eventType: string, cb: (event: unknown) => void) => Promise<() => void>
 }
 
+export const ANDROID_APP_UA_TOKEN = 'SchichtPlanAndroidApp'
+
 declare global {
   interface Window {
     __SCHICHTPLAN_PANEL_BRIDGE__?: HAPanelBridge
+    SchichtPlanNativeScroll?: unknown
   }
+}
+
+export function isStandaloneAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.userAgent === 'string' &&
+      navigator.userAgent.includes(ANDROID_APP_UA_TOKEN)
+    ) {
+      return true
+    }
+    if (window.SchichtPlanNativeScroll) {
+      return true
+    }
+    if (window.parent && window.parent !== window && window.parent.SchichtPlanNativeScroll) {
+      return true
+    }
+  } catch {
+    // Cross-origin parent frames cleanly fall back to false
+  }
+  return false
 }
 
 export function getHAPanelBridge(): HAPanelBridge | null {

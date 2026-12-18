@@ -8,8 +8,8 @@ enum class LaunchMode {
     companion object {
         fun fromString(raw: String?): LaunchMode {
             return when (raw?.trim()?.uppercase()) {
-                WEBVIEW_ONLY.name -> WEBVIEW_ONLY
-                else -> COMPANION_WITH_FALLBACK
+                COMPANION_WITH_FALLBACK.name -> COMPANION_WITH_FALLBACK
+                else -> WEBVIEW_ONLY
             }
         }
     }

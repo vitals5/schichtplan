@@ -1,3 +1,4 @@
+import { getActiveRuntimeLanguage, getLocaleTag, translate } from '../i18n'
 import type {
   AppConfig,
   HAConnectionTestResult,
@@ -61,10 +62,11 @@ export function toPanelError(err: unknown, fallback: string): PanelErrorWithMeta
       }
     }
 
+    const lang = getActiveRuntimeLanguage()
     const msg = status
       ? detail && !detail.includes(String(status))
-        ? `Home Assistant API-Fehler (HTTP ${status}): ${detail}`
-        : `Home Assistant API-Fehler (HTTP ${status})`
+        ? translate(lang, 'err.apiErrorDetail', { status, detail })
+        : translate(lang, 'err.apiErrorStatus', { status })
       : detail || fallback
 
     const out: PanelErrorWithMeta = new Error(msg)
@@ -185,8 +187,9 @@ export class HAPanelBackend implements CalendarBackend {
         }
       }
 
-      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
-      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, 'de'))
+      const locale = getLocaleTag(getActiveRuntimeLanguage())
+      calendars.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, locale))
+      persons.sort((a, b) => a.friendlyName.localeCompare(b.friendlyName, locale))
 
       return {
         ok: true,
@@ -309,9 +312,10 @@ export class HAPanelBackend implements CalendarBackend {
         `calendars/${encodeURIComponent(cleanId)}?${query}`,
       )
     } catch (rawErr) {
+      const lang = getActiveRuntimeLanguage()
       const restErr = toPanelError(
         rawErr,
-        `Kalender „${cleanId}“ konnte nicht geladen werden.`,
+        translate(lang, 'err.calendarLoadFailed', { entityId: cleanId }),
       )
       if (restErr.status === 400 || restErr.status === 404 || restErr.status === undefined) {
         try {
@@ -332,12 +336,17 @@ export class HAPanelBackend implements CalendarBackend {
             isEntityNotFoundError(panelWsErr)
           ) {
             throw new Error(
-              `Kalender „${cleanId}“ wurde in Home Assistant nicht gefunden oder ist deaktiviert (HTTP 400). Bitte unter „Haushalt“ einen vorhandenen Kalender wählen oder neu anlegen.`,
+              translate(lang, 'err.calendarNotFound400', { entityId: cleanId }),
             )
           }
         }
       }
-      throw new Error(`Kalender „${cleanId}“: ${restErr.message}`)
+      throw new Error(
+        translate(lang, 'err.calendarError', {
+          entityId: cleanId,
+          message: restErr.message,
+        }),
+      )
     }
   }
 
@@ -394,7 +403,11 @@ export class HAPanelBackend implements CalendarBackend {
     })
 
     if (!match?.uid) {
-      throw new Error(`Event-UID für "${existing.summary}" konnte nicht ermittelt werden.`)
+      throw new Error(
+        translate(getActiveRuntimeLanguage(), 'err.eventUidMissing', {
+          summary: existing.summary,
+        }),
+      )
     }
 
     return { uid: match.uid, recurrenceId: match.recurrence_id }
@@ -461,7 +474,10 @@ export class HAPanelBackend implements CalendarBackend {
       })
       return res?.config ?? null
     } catch (err) {
-      throw toPanelError(err, 'Konfiguration konnte nicht aus Home Assistant geladen werden.')
+      throw toPanelError(
+        err,
+        translate(getActiveRuntimeLanguage(), 'err.configLoadFailed'),
+      )
     }
   }
 
@@ -473,7 +489,10 @@ export class HAPanelBackend implements CalendarBackend {
         config: config as unknown as Record<string, unknown>,
       })
     } catch (err) {
-      throw toPanelError(err, 'Konfiguration konnte nicht in Home Assistant gespeichert werden.')
+      throw toPanelError(
+        err,
+        translate(getActiveRuntimeLanguage(), 'err.configSaveGeneric'),
+      )
     }
   }
 
@@ -494,6 +513,7 @@ export class HAPanelBackend implements CalendarBackend {
 
   async createCalendar(name: string, color?: string): Promise<ManagedCalendarInfo> {
     await this.bridge.waitForHass()
+    const lang = getActiveRuntimeLanguage()
     try {
       const res = await this.bridge.callWS<{ calendar?: ManagedCalendarInfo }>({
         type: 'schichtplan/create_calendar',
@@ -501,22 +521,21 @@ export class HAPanelBackend implements CalendarBackend {
         ...(color ? { color } : {}),
       })
       if (!res?.calendar?.entityId) {
-        throw new Error('Home Assistant hat keinen gültigen Kalender zurückgegeben.')
+        throw new Error(translate(lang, 'err.invalidCalendarReturned'))
       }
       void this.triggerSensorRefresh()
       return res.calendar
     } catch (err) {
       if (isUnknownCommandError(err)) {
-        throw new Error(
-          'Kalender-Erstellung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0). Bitte Integration in HACS/HA aktualisieren.',
-        )
+        throw new Error(translate(lang, 'err.calendarCreateRequiresIntegrationPanel'))
       }
-      throw toPanelError(err, 'Kalender konnte nicht angelegt werden.')
+      throw toPanelError(err, translate(lang, 'err.calendarCreateFailed'))
     }
   }
 
   async deleteCalendar(entityId: string): Promise<void> {
     await this.bridge.waitForHass()
+    const lang = getActiveRuntimeLanguage()
     try {
       await this.bridge.callWS({
         type: 'schichtplan/delete_calendar',
@@ -525,11 +544,9 @@ export class HAPanelBackend implements CalendarBackend {
       void this.triggerSensorRefresh()
     } catch (err) {
       if (isUnknownCommandError(err)) {
-        throw new Error(
-          'Kalender-Löschung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
-        )
+        throw new Error(translate(lang, 'err.calendarDeleteRequiresIntegration'))
       }
-      throw toPanelError(err, 'Kalender konnte nicht gelöscht werden.')
+      throw toPanelError(err, translate(lang, 'err.calendarDeleteFailed'))
     }
   }
 }

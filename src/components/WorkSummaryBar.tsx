@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { ArrowRight, Clock, Euro, HeartPulse, Palmtree } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import {
-  formatGermanMonthYear,
+  formatMonthYear,
+  formatWeekLabel,
   getIsoWeekNumber,
   parseYmd,
   todayYmd,
@@ -11,10 +12,10 @@ import {
   computeAnnualWorkSummary,
   computeMonthlyWageSummary,
   computePeriodWorkStats,
-  formatCurrencyDe,
-  formatDaysDe,
-  formatHoursDe,
-  formatSignedHoursDe,
+  formatCurrency,
+  formatDays,
+  formatHours,
+  formatSignedHours,
   getIsoWeekRange,
   getMonthRange,
   getOvertimeHandlingLabel,
@@ -24,6 +25,8 @@ import {
 export function WorkSummaryBar() {
   const {
     config,
+    language,
+    t,
     viewMode,
     scopeMode,
     selectedPersonId,
@@ -55,16 +58,16 @@ export function WorkSummaryBar() {
       return {
         ...range,
         periodKind: 'week' as const,
-        label: `KW ${getIsoWeekNumber(currentDate)}`,
+        label: formatWeekLabel(getIsoWeekNumber(currentDate), language),
       }
     }
     const range = getMonthRange(year, month)
     return {
       ...range,
       periodKind: 'month' as const,
-      label: formatGermanMonthYear(year, month),
+      label: formatMonthYear(year, month, language),
     }
-  }, [currentDate, viewMode])
+  }, [currentDate, language, viewMode])
 
   const effectiveOverlays =
     yearOverlayEvents.length > 0 ? yearOverlayEvents : overlayEvents
@@ -150,8 +153,8 @@ export function WorkSummaryBar() {
 
         const vacText =
           wc.vacationUnit === 'hours'
-            ? formatHoursDe(annualSummary.remainingVacationHours)
-            : formatDaysDe(annualSummary.remainingVacationDays, true)
+            ? formatHours(annualSummary.remainingVacationHours, language)
+            : formatDays(annualSummary.remainingVacationDays, true, language)
         const vacNegative = annualSummary.remainingVacationDays < 0
 
         return (
@@ -177,14 +180,16 @@ export function WorkSummaryBar() {
                 <span
                   className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${saldoTone}`}
                 >
-                  Saldo {formatSignedHoursDe(periodStats.balanceHours)}
+                  {t('summary.balanceBadge', {
+                    value: formatSignedHours(periodStats.balanceHours, language),
+                  })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('stats')}
                   className="inline-flex items-center gap-0.5 rounded-md border border-[#E5E4DF] bg-[#F7F7F5] px-2 py-0.5 text-[11px] font-semibold text-[#52525B] hover:border-[#2563EB]/40 hover:text-[#2563EB] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#A1A1AA] dark:hover:text-[#60A5FA]"
                 >
-                  <span>Bilanz</span>
+                  <span>{t('summary.balanceBtn')}</span>
                   <ArrowRight className="h-3 w-3" />
                 </button>
               </div>
@@ -194,27 +199,27 @@ export function WorkSummaryBar() {
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
                 <span>
-                  Ist{' '}
+                  {t('summary.actual')}{' '}
                   <strong className="text-[#18181B] dark:text-[#F4F4F5]">
-                    {formatHoursDe(periodStats.countedActualHours)}
+                    {formatHours(periodStats.countedActualHours, language)}
                   </strong>
                 </span>
               </span>
               <span>
-                Geplant{' '}
+                {t('summary.planned')}{' '}
                 <strong className="text-[#18181B] dark:text-[#F4F4F5]">
-                  +{formatHoursDe(periodStats.countedPlannedHours)}
+                  +{formatHours(periodStats.countedPlannedHours, language)}
                 </strong>
               </span>
               <span>
-                Soll{' '}
+                {t('summary.target')}{' '}
                 <strong className="text-[#18181B] dark:text-[#F4F4F5]">
-                  {formatHoursDe(periodStats.targetHours)}
+                  {formatHours(periodStats.targetHours, language)}
                 </strong>
               </span>
             </div>
 
-            {/* Dual-layer progress bar (solid = Ist, translucent = Geplant) */}
+            {/* Dual-layer progress bar (solid = Actual, translucent = Planned) */}
             <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[#F7F7F5] dark:bg-[#111214]">
               <div
                 className="h-full transition-all duration-300"
@@ -242,21 +247,32 @@ export function WorkSummaryBar() {
                 }`}
               >
                 <Palmtree className="h-3 w-3" />
-                <span>Urlaub offen: {vacText}</span>
+                <span>{t('summary.vacationOpen', { value: vacText })}</span>
               </span>
               <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/8 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300">
                 <HeartPulse className="h-3 w-3" />
                 <span>
-                  Krank ({statsYear}): {formatDaysDe(annualSummary.sickWorkDays, true)}
+                  {t('summary.sickCount', {
+                    year: statsYear,
+                    days: formatDays(annualSummary.sickWorkDays, true, language),
+                  })}
                 </span>
               </span>
               {monthlyWage.hourlyWage !== undefined && (
                 <span
-                  title={`${formatCurrencyDe(monthlyWage.hourlyWage)}/h · ${formatHoursDe(monthlyWage.billableHours)} vergütet · ÜS: ${getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true)}`}
+                  title={t('summary.wageTooltip', {
+                    wage: formatCurrency(monthlyWage.hourlyWage, language),
+                    hours: formatHours(monthlyWage.billableHours, language),
+                    mode: getOvertimeHandlingLabel(monthlyWage.overtimeHandling, true, language),
+                  })}
                   className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-300"
                 >
                   <Euro className="h-3 w-3" />
-                  <span>Monatslohn: ~{formatCurrencyDe(monthlyWage.projectedWage)}</span>
+                  <span>
+                    {t('summary.monthlyWage', {
+                      amount: formatCurrency(monthlyWage.projectedWage, language),
+                    })}
+                  </span>
                 </span>
               )}
             </div>

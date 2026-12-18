@@ -805,7 +805,17 @@ export function computeMonthWeeklyBreakdown(
 export function getOvertimeHandlingLabel(
   mode: OvertimeHandlingMode,
   short = false,
+  lang: 'de' | 'en' = 'de',
 ): string {
+  if (lang === 'en') {
+    if (mode === 'payout') {
+      return short ? 'Pay out' : 'Pay out at month end'
+    }
+    if (mode === 'unpaid') {
+      return short ? 'Unpaid' : 'Unpaid / compensated'
+    }
+    return short ? 'Time account' : 'To time account'
+  }
   if (mode === 'payout') {
     return short ? 'Ausbezahlen' : 'Am Monatsende ausbezahlen'
   }
@@ -1135,35 +1145,60 @@ export function computeAnnualWorkSummary(
   }
 }
 
-export function formatCurrencyDe(amount: number): string {
+export function formatCurrency(amount: number, lang: 'de' | 'en' = 'de'): string {
   const rounded = round2(amount)
   const neg = rounded < 0
   const abs = Math.abs(rounded)
   const [intPart, decPart] = abs.toFixed(2).split('.')
+  if (lang === 'en') {
+    const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    return `${neg ? '−' : ''}€${grouped}.${decPart}`
+  }
   const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
   return `${neg ? '−' : ''}${grouped},${decPart} €`
 }
 
-export function formatHoursDe(hours: number): string {
-  const fixed = round2(hours)
-  const decimals = Math.abs(fixed % 1) < 0.01 ? 1 : Number.isInteger(fixed * 10) ? 1 : 2
-  return `${fixed.toFixed(decimals).replace('.', ',')} h`
+export function formatCurrencyDe(amount: number, lang: 'de' | 'en' = 'de'): string {
+  return formatCurrency(amount, lang)
 }
 
-export function formatSignedHoursDe(hours: number): string {
+export function formatHours(hours: number, lang: 'de' | 'en' = 'de'): string {
+  const fixed = round2(hours)
+  const decimals = Math.abs(fixed % 1) < 0.01 ? 1 : Number.isInteger(fixed * 10) ? 1 : 2
+  const num = fixed.toFixed(decimals)
+  return `${lang === 'en' ? num : num.replace('.', ',')} h`
+}
+
+export function formatHoursDe(hours: number, lang: 'de' | 'en' = 'de'): string {
+  return formatHours(hours, lang)
+}
+
+export function formatSignedHours(hours: number, lang: 'de' | 'en' = 'de'): string {
   const rounded = round2(hours)
-  if (Math.abs(rounded) < 0.01) return '±0,0 h'
+  if (Math.abs(rounded) < 0.01) return lang === 'en' ? '±0.0 h' : '±0,0 h'
   const sign = rounded > 0 ? '+' : '−'
   const abs = Math.abs(rounded)
   const decimals = Math.abs(abs % 1) < 0.01 ? 1 : Number.isInteger(abs * 10) ? 1 : 2
-  return `${sign}${abs.toFixed(decimals).replace('.', ',')} h`
+  const num = abs.toFixed(decimals)
+  return `${sign}${lang === 'en' ? num : num.replace('.', ',')} h`
 }
 
-export function formatDaysDe(days: number, short = false): string {
+export function formatSignedHoursDe(hours: number, lang: 'de' | 'en' = 'de'): string {
+  return formatSignedHours(hours, lang)
+}
+
+export function formatDays(days: number, short = false, lang: 'de' | 'en' = 'de'): string {
   const rounded = round2(days)
-  const str = Number.isInteger(rounded)
-    ? String(rounded)
-    : rounded.toFixed(1).replace('.', ',')
+  const raw = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+  const str = lang === 'en' ? raw : raw.replace('.', ',')
+  if (lang === 'en') {
+    if (short) return `${str} d`
+    return Math.abs(rounded - 1) < 0.01 ? `${str} day` : `${str} days`
+  }
   if (short) return `${str} T`
   return Math.abs(rounded - 1) < 0.01 ? `${str} Tag` : `${str} Tage`
+}
+
+export function formatDaysDe(days: number, short = false, lang: 'de' | 'en' = 'de'): string {
+  return formatDays(days, short, lang)
 }

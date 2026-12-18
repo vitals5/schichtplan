@@ -26,5 +26,9 @@ class ScrollStateBridgeTest {
         assertTrue(js.contains("location-changed"))
         assertTrue(js.contains("window.${ScrollStateBridge.JS_INTERFACE_NAME}"))
         assertTrue(js.contains("onScrollPositionChanged"))
+        assertTrue(js.contains("sp-android-standalone-style"))
+        assertTrue(js.contains("ha-sidebar-toggle"))
+        assertTrue(js.contains("Home Assistant Menü öffnen"))
+        assertTrue(js.contains("Open Home Assistant menu"))
     }
 }

@@ -34,6 +34,16 @@ class LaunchDecisionResolverTest {
     @Test
     fun freshInstall_withValidDefaultUrl_launchesDirectly() {
         assertEquals(
+            StartupRoute.LAUNCH_WEBVIEW,
+            LaunchDecisionResolver.resolve(
+                hasSavedConfig = false,
+                defaultHaBaseUrl = "https://ha.example.de",
+                config = webViewConfig("https://ha.example.de"),
+                lastRoute = LastConnectionRoute.NONE,
+                isCompanionInstalled = true,
+            ),
+        )
+        assertEquals(
             StartupRoute.LAUNCH_COMPANION,
             LaunchDecisionResolver.resolve(
                 hasSavedConfig = false,

@@ -8,6 +8,8 @@ export interface MonthGridCell {
 
 const PAD = (n: number) => String(n).padStart(2, '0')
 
+import type { AppLanguage } from '../types'
+
 export const GERMAN_MONTHS = [
   'Januar',
   'Februar',
@@ -23,7 +25,52 @@ export const GERMAN_MONTHS = [
   'Dezember',
 ]
 
+export const ENGLISH_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+export const ENGLISH_MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
 export const GERMAN_WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+export const ENGLISH_WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+export function getMonthNames(lang: AppLanguage = 'de'): string[] {
+  return lang === 'en' ? ENGLISH_MONTHS : GERMAN_MONTHS
+}
+
+export function getMonthNamesShort(lang: AppLanguage = 'de'): string[] {
+  return lang === 'en'
+    ? ENGLISH_MONTHS_SHORT
+    : ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
+}
+
+export function getWeekdayShorts(lang: AppLanguage = 'de'): string[] {
+  return lang === 'en' ? ENGLISH_WEEKDAYS_SHORT : GERMAN_WEEKDAYS_SHORT
+}
 
 export function parseYmd(dateStr: string): { year: number; month: number; day: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim())
@@ -300,29 +347,56 @@ export function buildEventTimestamps(input: BuildTimestampsInput): BuiltTimestam
   }
 }
 
-export function formatDurationMinutes(minutes: number): string {
+export function formatDurationMinutes(minutes: number, lang: AppLanguage = 'de'): string {
   const rounded = Math.max(0, Math.round(minutes))
   const h = Math.floor(rounded / 60)
   const m = rounded % 60
+  if (lang === 'en') {
+    if (h === 0) return `${m} min`
+    if (m === 0) return `${h} hr`
+    return `${h} hr ${m} min`
+  }
   if (h === 0) return `${m} Min.`
   if (m === 0) return `${h} Std.`
   return `${h} Std. ${m} Min.`
 }
 
-export function formatGermanDateShort(dateStr: string): string {
+export function formatDateShort(dateStr: string, lang: AppLanguage = 'de'): string {
   const { year, month, day } = parseYmd(dateStr)
-  const wd = GERMAN_WEEKDAYS_SHORT[getWeekdayIndexMonday(dateStr)]
+  const wd = getWeekdayShorts(lang)[getWeekdayIndexMonday(dateStr)]
+  if (lang === 'en') {
+    return `${wd}, ${PAD(day)} ${ENGLISH_MONTHS_SHORT[month - 1] ?? ''} ${year}`
+  }
   return `${wd}, ${PAD(day)}.${PAD(month)}.${year}`
 }
 
-export function formatGermanDayMonth(dateStr: string): string {
+export function formatGermanDateShort(dateStr: string): string {
+  return formatDateShort(dateStr, 'de')
+}
+
+export function formatDayMonth(dateStr: string, lang: AppLanguage = 'de'): string {
   const { month, day } = parseYmd(dateStr)
-  const wd = GERMAN_WEEKDAYS_SHORT[getWeekdayIndexMonday(dateStr)]
+  const wd = getWeekdayShorts(lang)[getWeekdayIndexMonday(dateStr)]
+  if (lang === 'en') {
+    return `${wd} ${PAD(day)} ${ENGLISH_MONTHS_SHORT[month - 1] ?? ''}`
+  }
   return `${wd} ${PAD(day)}.${PAD(month)}.`
 }
 
+export function formatGermanDayMonth(dateStr: string): string {
+  return formatDayMonth(dateStr, 'de')
+}
+
+export function formatMonthYear(year: number, month: number, lang: AppLanguage = 'de'): string {
+  return `${getMonthNames(lang)[month - 1] ?? ''} ${year}`
+}
+
 export function formatGermanMonthYear(year: number, month: number): string {
-  return `${GERMAN_MONTHS[month - 1] ?? ''} ${year}`
+  return formatMonthYear(year, month, 'de')
+}
+
+export function formatWeekLabel(isoWeek: number, lang: AppLanguage = 'de'): string {
+  return lang === 'en' ? `W${isoWeek}` : `KW ${isoWeek}`
 }
 
 export function timeStrToMinutes(timeStr: string): number {

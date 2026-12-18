@@ -279,6 +279,10 @@ class MainWebViewActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             builtInZoomControls = false
             displayZoomControls = false
+            val defaultUa = userAgentString.orEmpty()
+            if (!defaultUa.contains(APP_USER_AGENT_TOKEN)) {
+                userAgentString = "$defaultUa $APP_USER_AGENT_TOKEN".trim()
+            }
         }
 
         val cookieManager = CookieManager.getInstance()
@@ -369,7 +373,10 @@ class MainWebViewActivity : AppCompatActivity() {
                 if (isPrimaryHost) {
                     val primaryCode = error?.primaryError ?: WebErrorMapper.SSL_INVALID
                     showErrorState(
-                        errorState = WebErrorMapper.mapSslError(primaryCode),
+                        errorState = WebErrorMapper.mapSslError(
+                            context = this@MainWebViewActivity,
+                            primaryError = primaryCode,
+                        ),
                         failingUrl = failingUrl ?: currentConfig.buildSubpanelUrl(),
                     )
                 }
@@ -391,6 +398,7 @@ class MainWebViewActivity : AppCompatActivity() {
                 val failingUrl = request.url?.toString() ?: currentConfig.buildSubpanelUrl()
                 showErrorState(
                     errorState = WebErrorMapper.mapNetworkError(
+                        context = this@MainWebViewActivity,
                         errorCode = errorCode,
                         isOffline = !isNetworkConnected(),
                         description = description,
@@ -409,6 +417,7 @@ class MainWebViewActivity : AppCompatActivity() {
                 if (statusCode == 404 || statusCode >= 500) {
                     showErrorState(
                         errorState = WebErrorMapper.mapHttpError(
+                            context = this@MainWebViewActivity,
                             statusCode = statusCode,
                             reasonPhrase = errorResponse.reasonPhrase,
                         ),
@@ -561,7 +570,7 @@ class MainWebViewActivity : AppCompatActivity() {
             }
         }
         binding.errorCompanionButton.setOnClickListener {
-            launchAndRememberCompanion()
+            openInCompanionAppOnce()
         }
     }
 
@@ -647,19 +656,13 @@ class MainWebViewActivity : AppCompatActivity() {
         )
     }
 
-    private fun launchAndRememberCompanion() {
+    private fun openInCompanionAppOnce() {
         val launched = CompanionAppLauncher.launchSubpanel(
             context = this,
             panelPath = currentConfig.panelPath,
             serverName = currentConfig.companionServerName,
         )
-        if (launched) {
-            configRepository.save(
-                config = currentConfig.copy(launchMode = LaunchMode.COMPANION_WITH_FALLBACK),
-                lastRoute = LastConnectionRoute.COMPANION,
-            )
-            finishAndRemoveTask()
-        } else {
+        if (!launched) {
             Snackbar.make(binding.root, R.string.msg_companion_launch_failed, Snackbar.LENGTH_SHORT)
                 .show()
         }
@@ -685,7 +688,7 @@ class MainWebViewActivity : AppCompatActivity() {
             if (companionInstalled) View.VISIBLE else View.GONE
         sheetBinding.quickActionCompanion.setOnClickListener {
             dialog.dismiss()
-            launchAndRememberCompanion()
+            openInCompanionAppOnce()
         }
 
         sheetBinding.quickActionSettings.setOnClickListener {
@@ -762,6 +765,8 @@ class MainWebViewActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val APP_USER_AGENT_TOKEN = "SchichtPlanAndroidApp"
+
         fun createIntent(context: Context): Intent {
             return Intent(context, MainWebViewActivity::class.java)
         }

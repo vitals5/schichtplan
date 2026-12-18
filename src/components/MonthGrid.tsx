@@ -6,8 +6,9 @@ import { hexToRgba } from '../utils/colors'
 import { doesEventOwnDate } from '../utils/rotation'
 import {
   addDays,
-  GERMAN_WEEKDAYS_SHORT,
+  formatWeekLabel,
   getMonthGridDays,
+  getWeekdayShorts,
   parseYmd,
   todayYmd,
 } from '../utils/timezone'
@@ -19,6 +20,8 @@ interface MonthGridProps {
 export function MonthGrid({ onSelectDay }: MonthGridProps) {
   const {
     config,
+    language,
+    t,
     currentDate,
     scopeMode,
     selectedPersonId,
@@ -121,11 +124,13 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
     onSelectDay(dateStr)
   }
 
+  const weekdays = useMemo(() => getWeekdayShorts(language), [language])
+
   return (
     <div className="overflow-hidden rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] shadow-xs dark:border-[#2C3038] dark:bg-[#191B1F]">
       {/* Weekday Header */}
       <div className="grid grid-cols-7 border-b border-[#E5E4DF] bg-[#F7F7F5]/80 dark:border-[#2C3038] dark:bg-[#14161A]">
-        {GERMAN_WEEKDAYS_SHORT.map((day, idx) => (
+        {weekdays.map((day, idx) => (
           <div
             key={day}
             className={`px-1.5 py-2 text-center text-[11px] font-semibold tracking-wide uppercase sm:px-3 sm:text-xs ${
@@ -194,7 +199,7 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
                   </span>
                   {showWeekBadge && (
                     <span className="hidden font-mono text-[10px] text-[#71717A] lg:inline dark:text-[#71717A]">
-                      KW{cell.isoWeek}
+                      {formatWeekLabel(cell.isoWeek, language).replace(' ', '')}
                     </span>
                   )}
                 </div>
@@ -235,7 +240,10 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
                         return (
                           <div
                             key={`tail-${tail.id}`}
-                            title={`${person.name}: Nachtschicht-Ende bis ${tail.endTime}`}
+                            title={t('month.tailTooltip', {
+                              name: person.name,
+                              time: tail.endTime ?? '',
+                            })}
                             className="flex items-center gap-0.5 rounded px-0.5 py-0.5 font-mono text-[8.5px] tracking-tighter tabular-nums opacity-85 sm:gap-1 sm:px-1 sm:text-[10px] sm:tracking-normal"
                             style={{
                               borderLeft: `2px dashed ${tailColor}`,
@@ -256,7 +264,7 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
                             </span>
                             <span className="hidden truncate sm:inline">
                               {scopeMode === 'household' ? `${person.initials} ` : ''}
-                              ↳ bis {tail.endTime}
+                              {t('month.tailUntil', { time: tail.endTime ?? '' })}
                             </span>
                           </div>
                         )

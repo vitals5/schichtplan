@@ -3,85 +3,114 @@
     <string name="app_name">SchichtPlan</string>
 
     <!-- App Shortcuts -->
-    <string name="shortcut_settings_short">Einstellungen</string>
-    <string name="shortcut_settings_long">App-Einstellungen öffnen</string>
+    <string name="shortcut_settings_short">Settings</string>
+    <string name="shortcut_settings_long">Open app settings</string>
 
     <!-- Settings / Setup -->
-    <string name="settings_title">Einstellungen</string>
-    <string name="settings_setup_title">SchichtPlan einrichten</string>
-    <string name="settings_connection_error_title">Verbindungsproblem</string>
-    <string name="settings_connection_error_retry">Erneut versuchen</string>
-    <string name="settings_nav_back_desc">Zurück</string>
-    <string name="settings_companion_detected_title">Home Assistant Companion App erkannt</string>
-    <string name="settings_companion_detected_desc">Paket %1$s ist installiert. Deep-Link-Start ohne doppelten Login ist verfügbar.</string>
-    <string name="settings_companion_missing_title">Companion App nicht installiert</string>
-    <string name="settings_companion_missing_desc">Die offizielle Home Assistant Companion App wurde nicht gefunden. SchichtPlan startet direkt in der integrierten WebView.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_setup_title">Set up SchichtPlan</string>
+    <string name="settings_connection_error_title">Connection problem</string>
+    <string name="settings_connection_error_retry">Retry</string>
+    <string name="settings_nav_back_desc">Back</string>
+    <string name="settings_companion_status_detected">Companion app detected (%1$s)</string>
+    <string name="settings_companion_status_missing">Companion app not installed</string>
 
-    <string name="settings_section_connection">Home-Assistant-Verbindung</string>
+    <string name="settings_section_connection">Home Assistant connection</string>
     <string name="settings_url_hint">Home Assistant URL (HTTPS)</string>
-    <string name="settings_url_placeholder">https://ha.deine-domain.de</string>
-    <string name="settings_url_helper">Erforderlich für WebView-Betrieb und automatischen Fallback (nur HTTPS).</string>
-    <string name="settings_url_helper_optional_companion">Optional bei installiertem Companion: ermöglicht den automatischen WebView-Fallback.</string>
-    <string name="settings_panel_path_hint">Panel-Pfad</string>
-    <string name="settings_panel_path_helper">Standard für das integrierte Home-Assistant-Subpanel ist /schichtplan.</string>
+    <string name="settings_url_placeholder">https://ha.example.com</string>
+    <string name="settings_url_helper">Required for embedded WebView and automatic fallback (HTTPS only).</string>
+    <string name="settings_url_helper_optional_companion">Optional when Companion app is installed: enables automatic WebView fallback.</string>
+    <string name="settings_panel_path_hint">Panel path</string>
+    <string name="settings_panel_path_helper">Default for the integrated Home Assistant subpanel is /schichtplan.</string>
 
-    <string name="settings_section_mode">Startmodus</string>
-    <string name="settings_mode_companion_title">Companion App mit WebView-Fallback (empfohlen)</string>
-    <string name="settings_mode_companion_desc">Öffnet das Subpanel direkt in der HA Companion App ohne doppelten Login. Fehlt die Companion App, wird automatisch die WebView genutzt.</string>
-    <string name="settings_mode_webview_title">Eingebettete WebView</string>
-    <string name="settings_mode_webview_desc">Lädt das Subpanel direkt im Vollbild über deinen normalen Home-Assistant-Login.</string>
-    <string name="settings_server_name_hint">Companion-Servername (optional)</string>
-    <string name="settings_server_name_helper">Nur nötig, wenn in der Companion App mehrere HA-Server eingerichtet sind (z. B. Zuhause oder default).</string>
+    <string name="settings_section_mode">Launch mode</string>
+    <string name="settings_mode_webview_title">Embedded WebView (recommended)</string>
+    <string name="settings_mode_webview_desc">Runs as a standalone fullscreen app directly on your Home Assistant subpanel (/schichtplan) with a one-time HA login.</string>
+    <string name="settings_mode_companion_title">Companion App shortcut (optional)</string>
+    <string name="settings_mode_companion_desc">Opens the subpanel as a shortcut inside the HA Companion App without signing in again — runs inside the Companion App rather than as a separate app.</string>
+    <string name="settings_server_name_hint">Companion server name (optional)</string>
+    <string name="settings_server_name_helper">Only needed if multiple HA servers are configured in the Companion App (e.g. Home or default).</string>
 
-    <string name="settings_save_and_open">Speichern &amp; öffnen</string>
-    <string name="settings_save_and_connect">Speichern &amp; verbinden</string>
-    <string name="settings_save_only">Einstellungen speichern</string>
+    <string name="settings_save_and_open">Save &amp; open</string>
+    <string name="settings_save_and_connect">Save &amp; connect</string>
+    <string name="settings_save_only">Save settings</string>
 
-    <string name="settings_section_session">Sitzung &amp; Datenschutz</string>
-    <string name="settings_clear_session_btn">WebView-Sitzung &amp; Cookies zurücksetzen</string>
-    <string name="settings_clear_session_confirm_title">Sitzung zurücksetzen?</string>
-    <string name="settings_clear_session_confirm_msg">Alle gespeicherten Cookies und lokalen Webdaten werden gelöscht. Beim nächsten Aufruf der WebView ist eine erneute Anmeldung in Home Assistant erforderlich.</string>
-    <string name="settings_clear_session_confirm_pos">Zurücksetzen</string>
-    <string name="settings_clear_session_confirm_neg">Abbrechen</string>
-    <string name="settings_clear_session_done">WebView-Sitzung und Cookies wurden gelöscht.</string>
+    <string name="settings_section_session">Session &amp; privacy</string>
+    <string name="settings_clear_session_btn">Reset WebView session &amp; cookies</string>
+    <string name="settings_clear_session_confirm_title">Reset session?</string>
+    <string name="settings_clear_session_confirm_msg">All stored cookies and local web data will be cleared. You will need to sign in to Home Assistant again next time you open the WebView.</string>
+    <string name="settings_clear_session_confirm_pos">Reset</string>
+    <string name="settings_clear_session_confirm_neg">Cancel</string>
+    <string name="settings_clear_session_done">WebView session and cookies cleared.</string>
 
-    <string name="settings_tip_access">Tipp: Im Vollbildmodus öffnest du das Schnellmenü per langem Druck auf den oberen Bildschirmrand, Drei-Finger-Tipp oder langem Druck auf das App-Icon.</string>
+    <string name="settings_tip_access">Tip: In fullscreen mode, open the quick menu with a long-press near the top edge, a three-finger tap, or a long-press on the app icon.</string>
     <string name="settings_version_format">SchichtPlan Android v%1$s</string>
 
     <!-- Validation errors -->
-    <string name="error_url_empty">Bitte gib eine Home-Assistant-URL ein.</string>
-    <string name="error_url_not_https">Nur sichere HTTPS-URLs (https://…) werden unterstützt.</string>
-    <string name="error_url_invalid">Bitte gib eine gültige URL ein (z. B. https://ha.deine-domain.de).</string>
-    <string name="error_url_missing_host">Die URL muss einen gültigen Hostnamen enthalten.</string>
+    <string name="error_url_empty">Please enter a Home Assistant URL.</string>
+    <string name="error_url_not_https">Only secure HTTPS URLs (https://…) are supported.</string>
+    <string name="error_url_invalid">Please enter a valid URL (e.g. https://ha.example.com).</string>
+    <string name="error_url_missing_host">The URL must include a valid hostname.</string>
 
     <!-- Quick Menu -->
-    <string name="quick_menu_trigger_desc">Schnellmenü (lang drücken)</string>
-    <string name="quick_menu_title">SchichtPlan Schnellmenü</string>
-    <string name="quick_menu_reload">Seite neu laden</string>
-    <string name="quick_menu_go_panel">Zum SchichtPlan-Panel</string>
-    <string name="quick_menu_open_companion">In Companion App öffnen</string>
-    <string name="quick_menu_open_settings">Einstellungen öffnen</string>
+    <string name="quick_menu_trigger_desc">Quick menu (long press)</string>
+    <string name="quick_menu_title">SchichtPlan quick menu</string>
+    <string name="quick_menu_reload">Reload page</string>
+    <string name="quick_menu_go_panel">Go to SchichtPlan panel</string>
+    <string name="quick_menu_open_companion">Open in Companion App</string>
+    <string name="quick_menu_open_settings">Open settings</string>
 
     <!-- WebView & Error Overlay -->
-    <string name="error_retry">Erneut versuchen</string>
-    <string name="error_open_settings">Einstellungen</string>
-    <string name="error_open_connection_panel">Verbindungspanel öffnen</string>
-    <string name="error_open_companion">In Companion App öffnen</string>
-    <string name="error_target_url">Ziel-URL: %1$s</string>
+    <string name="error_retry">Retry</string>
+    <string name="error_open_settings">Settings</string>
+    <string name="error_open_connection_panel">Open connection panel</string>
+    <string name="error_open_companion">Open in Companion App</string>
+    <string name="error_target_url">Target URL: %1$s</string>
     <string name="error_code_label">Code: %1$s</string>
-    <string name="error_companion_unavailable_title">Companion App nicht startbar</string>
-    <string name="error_companion_unavailable_msg">Die Home Assistant Companion App konnte nicht gestartet werden. Bitte prüfe die App oder hinterlege eine HTTPS-URL für den WebView-Fallback.</string>
-    <string name="error_config_incomplete_title">Verbindung unvollständig</string>
-    <string name="error_config_incomplete_msg">Der zuletzt genutzte Verbindungsweg ist nicht mehr verfügbar. Bitte wähle die Companion App oder gib eine gültige HTTPS-URL ein.</string>
+    <string name="error_companion_unavailable_title">Cannot launch Companion App</string>
+    <string name="error_companion_unavailable_msg">The Home Assistant Companion App could not be launched. Please check the app or configure an HTTPS URL for the WebView fallback.</string>
+    <string name="error_config_incomplete_title">Incomplete connection</string>
+    <string name="error_config_incomplete_msg">The last used connection route is no longer available. Please choose the Companion App or enter a valid HTTPS URL.</string>
+
+    <!-- WebErrorMapper strings -->
+    <string name="web_error_offline_title">No internet connection</string>
+    <string name="web_error_offline_msg">Your device is currently offline. Please check Wi-Fi or mobile data and try again.</string>
+    <string name="web_error_host_lookup_title">Server not found</string>
+    <string name="web_error_host_lookup_msg">The Home Assistant hostname could not be resolved via DNS. Check your connection or the configured URL.</string>
+    <string name="web_error_connect_title">Connection failed</string>
+    <string name="web_error_connect_msg">The Home Assistant server is currently unreachable or refused the connection.</string>
+    <string name="web_error_timeout_title">Connection timed out</string>
+    <string name="web_error_timeout_msg">Home Assistant did not respond in time. Please check that the server is running and reachable.</string>
+    <string name="web_error_ssl_handshake_title">TLS/SSL handshake failed</string>
+    <string name="web_error_ssl_handshake_msg">A secure HTTPS connection could not be established. Check the certificate on your reverse proxy or tunnel.</string>
+    <string name="web_error_invalid_url_title">Invalid target URL</string>
+    <string name="web_error_invalid_url_msg">The configured Home Assistant URL is invalid. Please review your settings.</string>
+    <string name="web_error_redirect_loop_title">Too many redirects</string>
+    <string name="web_error_redirect_loop_msg">A redirect loop occurred during login or reverse-proxy routing.</string>
+    <string name="web_error_generic_title">Page could not be loaded</string>
+    <string name="web_error_generic_msg">An unexpected network error occurred while loading the SchichtPlan panel.</string>
+    <string name="web_error_http_404_title">Subpanel not found (404)</string>
+    <string name="web_error_http_404_msg">The configured panel path was not found on this Home Assistant server. Check that the SchichtPlan integration is active.</string>
+    <string name="web_error_http_gateway_title">Home Assistant unreachable (%1$d)</string>
+    <string name="web_error_http_gateway_msg">The proxy or tunnel responded, but Home Assistant may still be starting or is temporarily unavailable.</string>
+    <string name="web_error_http_other_title">Server error (HTTP %1$d)</string>
+    <string name="web_error_http_other_msg">Home Assistant rejected the request with HTTP %1$d%2$s.</string>
+    <string name="web_error_ssl_title">Invalid security certificate</string>
+    <string name="web_error_ssl_expired_msg">The server SSL/TLS certificate has expired. The connection was aborted for your security.</string>
+    <string name="web_error_ssl_idmismatch_msg">The certificate hostname does not match the Home Assistant URL. The connection was aborted for your security.</string>
+    <string name="web_error_ssl_untrusted_msg">The server certificate authority (CA) is not trusted. The connection was aborted for your security.</string>
+    <string name="web_error_ssl_not_yet_valid_msg">The SSL/TLS certificate is not valid yet (check device time or certificate). Connection aborted.</string>
+    <string name="web_error_ssl_date_invalid_msg">The SSL/TLS certificate date is invalid. Please check your device clock and server certificate.</string>
+    <string name="web_error_ssl_invalid_msg">The server SSL/TLS certificate is invalid. The connection was aborted for your security.</string>
 
     <!-- Runtime messages -->
-    <string name="msg_insecure_blocked">Unsichere Verbindung (HTTP oder lokaler Zugriff) wurde aus Sicherheitsgründen blockiert.</string>
-    <string name="msg_no_external_app">Keine passende App zum Öffnen dieses Links gefunden.</string>
-    <string name="msg_companion_launch_failed">Companion App konnte nicht gestartet werden – wechsle zur WebView.</string>
-    <string name="msg_download_started">Download gestartet: %1$s</string>
-    <string name="msg_download_unsupported">Direkter Download für diesen Linktyp wird im Browser/Panel nicht unterstützt.</string>
-    <string name="msg_download_failed">Download konnte nicht gestartet werden.</string>
-    <string name="msg_file_chooser_failed">Dateiauswahl konnte nicht geöffnet werden.</string>
-    <string name="msg_quick_menu_hint">Tipp: Für Einstellungen oder Reload oben lange drücken oder 3-Finger-Tipp nutzen.</string>
+    <string name="msg_insecure_blocked">Insecure connection (HTTP or local access) was blocked for security reasons.</string>
+    <string name="msg_no_external_app">No matching app found to open this link.</string>
+    <string name="msg_companion_launch_failed">Could not launch Companion App — switching to WebView.</string>
+    <string name="msg_download_started">Download started: %1$s</string>
+    <string name="msg_download_unsupported">Direct download for this link type is not supported in the panel WebView.</string>
+    <string name="msg_download_failed">Download could not be started.</string>
+    <string name="msg_file_chooser_failed">File picker could not be opened.</string>
+    <string name="msg_quick_menu_hint">Tip: Long-press near the top or tap with three fingers for settings or reload.</string>
     <string name="msg_quick_menu_hint_action">OK</string>
 </resources>

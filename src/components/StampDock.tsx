@@ -6,6 +6,7 @@ import { getContrastTextColor, hexToRgba } from '../utils/colors'
 export function StampDock() {
   const {
     config,
+    t,
     paintMode,
     activeStampProfileId,
     setActiveStampProfileId,
@@ -61,7 +62,7 @@ export function StampDock() {
     <div
       data-testid="quick-stamp-dock"
       role="region"
-      aria-label="Schnell-Modus Werkzeugleiste"
+      aria-label={t('stamp.regionAria')}
       className="fixed inset-x-2 bottom-[calc(4.15rem+max(0.5rem,env(safe-area-inset-bottom)))] z-40 rounded-2xl border border-[#D4D2CB] bg-[#FFFFFF]/96 p-1.5 shadow-lg backdrop-blur-md md:sticky md:inset-x-auto md:top-16 md:bottom-auto md:z-20 md:p-2.5 dark:border-[#3B404B] dark:bg-[#191B1F]/96"
     >
       {/* Desktop compact header row */}
@@ -69,7 +70,7 @@ export function StampDock() {
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB]/10 px-2 py-0.5 text-xs font-semibold text-[#2563EB] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]">
             <Zap className="h-3.5 w-3.5" />
-            <span>Schnell-Modus</span>
+            <span>{t('stamp.title')}</span>
           </span>
 
           {config.persons.length > 1 && (
@@ -100,7 +101,7 @@ export function StampDock() {
         </div>
 
         <span className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-          Klick = setzen/entfernen · Rechtsklick = Details · Tasten 1–9
+          {t('stamp.hint')}
         </span>
       </div>
 
@@ -110,8 +111,8 @@ export function StampDock() {
           <button
             type="button"
             onClick={cycleNextPerson}
-            aria-label="Aktive Person wechseln"
-            title={`Aktive Person: ${activePerson.name} (tippen zum Wechseln)`}
+            aria-label={t('stamp.switchPersonAria')}
+            title={t('stamp.switchPersonTitle', { name: activePerson.name })}
             className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-[#18181B] bg-[#18181B] px-2.5 text-xs font-bold text-white transition active:scale-95 md:hidden dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111214]"
           >
             <span
@@ -131,7 +132,7 @@ export function StampDock() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setActiveStampProfileId(profile.id)}
-                title={idx < 9 ? `${profile.name} (Taste ${idx + 1})` : profile.name}
+                title={idx < 9 ? t('stamp.profileKeyTitle', { name: profile.name, key: idx + 1 }) : profile.name}
                 style={
                   active
                     ? {
@@ -165,7 +166,7 @@ export function StampDock() {
             type="button"
             aria-pressed={activeStampProfileId === 'eraser'}
             onClick={() => setActiveStampProfileId('eraser')}
-            title="Löschen (Taste 0)"
+            title={t('stamp.eraserTitle')}
             className={`flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
               activeStampProfileId === 'eraser'
                 ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
@@ -173,7 +174,7 @@ export function StampDock() {
             }`}
           >
             <Eraser className="h-3.5 w-3.5" />
-            <span>Löschen</span>
+            <span>{t('common.delete')}</span>
           </button>
         </div>
       </div>

@@ -7,7 +7,7 @@ import { computeHouseholdEmptyWindows } from '../utils/presenceForecast'
 import { doesEventOwnDate } from '../utils/rotation'
 import {
   addDays,
-  formatGermanDateShort,
+  formatDateShort,
   getWeekDays,
   timeStrToMinutes,
   todayYmd,
@@ -20,6 +20,8 @@ interface WeekViewProps {
 export function WeekView({ onSelectDay }: WeekViewProps) {
   const {
     config,
+    language,
+    t,
     currentDate,
     scopeMode,
     selectedPersonId,
@@ -104,7 +106,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
     <div className="space-y-2.5">
       {/* 24h scale header (desktop) */}
       <div className="hidden items-center justify-between rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-4 py-2 text-[11px] text-[#71717A] lg:flex dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#A1A1AA]">
-        <span>Tagesverlauf (00:00 – 24:00 Uhr inkl. Fahrzeit-Puffer)</span>
+        <span>{t('week.timelineHeader')}</span>
         <div className="flex w-1/2 justify-between font-mono tabular-nums">
           <span>00:00</span>
           <span>06:00</span>
@@ -124,6 +126,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
           config.persons,
           eventsByCalendar,
           config.timeZone,
+          language,
         )
         const prevDate = addDays(cell.dateStr, -1)
 
@@ -151,7 +154,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                         : 'bg-[#E5E4DF]/70 text-[#18181B] dark:bg-[#22252B] dark:text-[#F4F4F5]'
                     }`}
                   >
-                    {formatGermanDateShort(cell.dateStr)}
+                    {formatDateShort(cell.dateStr, language)}
                   </span>
                 </button>
                 {dayOverlays.map((ov) => (
@@ -179,7 +182,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                   className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#18181B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Details</span>
+                  <span>{t('week.detailsBtn')}</span>
                 </button>
               </div>
             </div>
@@ -234,12 +237,12 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                               key={`tail-${tail.id}`}
                               className="inline-flex items-center gap-1 rounded bg-[#22252B]/8 px-1.5 py-0.5 font-mono text-[11px] text-[#52525B] tabular-nums dark:bg-white/10 dark:text-[#A1A1AA]"
                             >
-                              ↳ Nacht-Ende bis {tail.endTime}
+                              {t('week.nightTail', { time: tail.endTime ?? '' })}
                             </span>
                           ))}
                           {owned.length === 0 && tails.length === 0 && (
                             <span className="text-xs text-[#71717A] dark:text-[#71717A]">
-                              Kein Eintrag
+                              {t('week.noEntry')}
                             </span>
                           )}
                         </div>
@@ -265,8 +268,8 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                               </span>
                               <span className="font-mono text-[11px] text-[#52525B] tabular-nums dark:text-[#A1A1AA]">
                                 {ev.isAllDay
-                                  ? 'Ganztägig'
-                                  : `${ev.startTime}–${ev.endTime}${ev.isNightShift ? ' (+1T)' : ''}`}
+                                  ? t('common.allDay')
+                                  : `${ev.startTime}–${ev.endTime}${ev.isNightShift ? t('week.plusOneShort') : ''}`}
                               </span>
                               {(ev.commuteBeforeMin > 0 || ev.commuteAfterMin > 0) && (
                                 <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
@@ -333,7 +336,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                                 color: chipColor,
                               }}
                             >
-                              {ev.shortCode} · {ev.isHomePresence ? 'Zu Hause' : 'Abwesend'}
+                              {ev.shortCode} · {ev.isHomePresence ? t('common.home') : t('common.away')}
                             </div>
                           )
                         }

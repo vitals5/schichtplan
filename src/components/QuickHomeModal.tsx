@@ -9,7 +9,7 @@ interface QuickHomeModalProps {
 }
 
 export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
-  const { config, selectedPersonId, quickTodayHomeOrSick } = useApp()
+  const { config, t, selectedPersonId, quickTodayHomeOrSick } = useApp()
   const [personId, setPersonId] = useState(selectedPersonId || config.persons[0]?.id || '')
   const [busy, setBusy] = useState(false)
 
@@ -32,7 +32,7 @@ export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Heute doch Zuhause oder Krank"
+      aria-label={t('quickHome.aria')}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
@@ -44,16 +44,16 @@ export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
           <div className="flex items-center gap-2">
             <HeartPulse className="h-5 w-5 text-rose-600" />
             <div>
-              <h2 className="text-base font-bold">Heute doch Zuhause / Krank</h2>
+              <h2 className="text-base font-bold">{t('quickHome.title')}</h2>
               <p className="font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
-                Sofort-Update für {today}
+                {t('quickHome.subtitle', { date: today })}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Schließen"
+            aria-label={t('common.close')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] text-[#52525B] dark:border-[#2C3038] dark:text-[#A1A1AA]"
           >
             <X className="h-4 w-4" />
@@ -64,7 +64,7 @@ export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
           {config.persons.length > 0 && (
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                Person wählen
+                {t('quickHome.choosePerson')}
               </label>
               <div className="flex flex-wrap gap-2">
                 {config.persons.map((p) => (
@@ -91,7 +91,7 @@ export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
 
           <div className="space-y-2">
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Ersetzt den heutigen Eintrag sofort in Home Assistant mit{' '}
+              {t('quickHome.descriptionPrefix')}
               <code className="font-mono text-[11px]">isHomePresence: true</code>:
             </p>
             <div className="grid grid-cols-1 gap-2">
@@ -117,7 +117,12 @@ export function QuickHomeModal({ onClose }: QuickHomeModalProps) {
                     <div>
                       <div className="text-sm font-bold">{p.name}</div>
                       <div className="text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
-                        {p.isAllDay ? 'Ganztägig zu Hause' : `${p.startTime}–${p.endTime} zu Hause`}
+                        {p.isAllDay
+                          ? t('quickHome.allDayHome')
+                          : t('quickHome.timedHome', {
+                              start: p.startTime ?? '',
+                              end: p.endTime ?? '',
+                            })}
                       </div>
                     </div>
                   </div>
