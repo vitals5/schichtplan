@@ -55,6 +55,7 @@ import {
   splitMultiDayAllDayEvent,
 } from '../utils/eventCodec'
 import { computeStage2Snapshot } from '../utils/presenceEngine'
+import { applyOptimisticStamp } from '../utils/quickStamp'
 import { doesEventOwnDate, type PlannedBatchPlan } from '../utils/rotation'
 import {
   addDays,
@@ -370,7 +371,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentDate, setCurrentDate] = useState<string>(() =>
     todayYmd(loadStoredAppConfig().timeZone),
   )
-  const [paintMode, setPaintMode] = useState<boolean>(false)
+  const [paintMode, setPaintMode] = useState<boolean>(true)
   const [activeStampProfileId, setActiveStampProfileId] = useState<string | 'eraser' | null>(
     () => loadStoredAppConfig().profiles[0]?.id ?? 'early',
   )
@@ -401,6 +402,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const configRef = useRef<AppConfig>(config)
   configRef.current = config
+  const eventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(eventsByCalendar)
+  eventsByCalendarRef.current = eventsByCalendar
 
   const demoBackendRef = useRef<DemoBackend>(new DemoBackend())
   const haClientRef = useRef<HAClient | null>(null)
@@ -411,6 +414,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const hydratedKeyRef = useRef<string>('')
   const lastSavedRemoteJsonRef = useRef<string>('')
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const stampQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const pendingStampCountRef = useRef<number>(0)
+  const stampRefreshTimerRef = useRef<number | null>(null)
   const lastSyncAtMsRef = useRef<number>(0)
   const syncInFlightRef = useRef<Promise<void> | null>(null)
   const pendingDiscoveryRef = useRef<{ key: string; result: HAConnectionTestResult } | null>(null)
@@ -515,6 +521,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     return () => {
+      if (stampRefreshTimerRef.current !== null) {
+        window.clearTimeout(stampRefreshTimerRef.current)
+        stampRefreshTimerRef.current = null
+      }
       haClientRef.current?.close()
       haClientKeyRef.current = ''
     }
@@ -912,7 +922,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const scheduleStateRefresh = () => {
       if (stateTimer !== null) window.clearTimeout(stateTimer)
       stateTimer = window.setTimeout(() => {
-        void refreshCalendarsRef.current()
+        if (pendingStampCountRef.current === 0) {
+          void refreshCalendarsRef.current()
+        }
       }, 450)
     }
 
@@ -1020,6 +1032,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSelectedPersonId(config.persons[0].id)
     }
   }, [config.persons, selectedPersonId])
+
+  useEffect(() => {
+    if (
+      activeStampProfileId !== 'eraser' &&
+      config.profiles.length > 0 &&
+      !config.profiles.some((p) => p.id === activeStampProfileId)
+    ) {
+      setActiveStampProfileId(config.profiles[0].id)
+    }
+  }, [activeStampProfileId, config.profiles])
 
   const getSupportedFeatures = useCallback(
     (entityId: string): number | undefined => {
@@ -1201,57 +1223,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!person) return
 
       const entityId = person.calendarEntityId
-      const existingList = (eventsByCalendar[entityId] ?? []).filter((ev) =>
-        doesEventOwnDate(ev, dateStr),
-      )
+      const profile =
+        activeStampProfileId === 'eraser'
+          ? undefined
+          : config.profiles.find((p) => p.id === activeStampProfileId)
+      if (activeStampProfileId !== 'eraser' && !profile) return
+
+      const writeInput = profile
+        ? buildWriteInputFromProfile(profile, person.id, dateStr, dateStr)
+        : undefined
+
+      const currentList = eventsByCalendarRef.current[entityId] ?? []
+      const { action, existingOwned, nextList } = applyOptimisticStamp({
+        currentList,
+        personId: person.id,
+        calendarEntityId: entityId,
+        dateStr,
+        stampProfileId: activeStampProfileId,
+        profile,
+        writeInput,
+        timeZone: config.timeZone,
+      })
+
+      if (action === 'noop') return
+
+      const nextMap = {
+        ...eventsByCalendarRef.current,
+        [entityId]: nextList,
+      }
+      eventsByCalendarRef.current = nextMap
+      setEventsByCalendar(nextMap)
+      saveCachedEvents(nextMap)
+
+      setLastStampedKey(`${person.id}::${dateStr}`)
+      setTimeout(() => setLastStampedKey(null), 250)
+
+      if (stampRefreshTimerRef.current !== null) {
+        window.clearTimeout(stampRefreshTimerRef.current)
+        stampRefreshTimerRef.current = null
+      }
 
       setSyncStatus('syncing')
       setSyncError(null)
-      setLastStampedKey(`${personId}::${dateStr}`)
-      setTimeout(() => setLastStampedKey(null), 250)
-
+      pendingStampCountRef.current += 1
       const backend = getBackend()
 
-      try {
-        if (activeStampProfileId === 'eraser') {
-          if (existingList.length === 0) {
-            setSyncStatus('synced')
-            return
+      stampQueueRef.current = stampQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          try {
+            if (action === 'toggle_remove' || action === 'erase') {
+              for (const ev of existingOwned) {
+                await removeDayFromExistingEvent(backend, entityId, ev, dateStr)
+              }
+            } else if (
+              existingOwned.length === 1 &&
+              (!existingOwned[0].isAllDay ||
+                existingOwned[0].startDate === existingOwned[0].endDate)
+            ) {
+              await backend.updateEvent(
+                entityId,
+                toExistingRef(existingOwned[0]),
+                writeInput!,
+                getSupportedFeatures(entityId),
+              )
+            } else {
+              for (const ev of existingOwned) {
+                await removeDayFromExistingEvent(backend, entityId, ev, dateStr)
+              }
+              await backend.createEvent(entityId, writeInput!)
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Fehler beim Speichern'
+            setSyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+            )
+            setSyncError(msg)
+            addToast('error', msg)
+            await refreshCalendarsRef.current()
+          } finally {
+            pendingStampCountRef.current = Math.max(0, pendingStampCountRef.current - 1)
+            if (pendingStampCountRef.current === 0) {
+              if (stampRefreshTimerRef.current !== null) {
+                window.clearTimeout(stampRefreshTimerRef.current)
+              }
+              stampRefreshTimerRef.current = window.setTimeout(() => {
+                stampRefreshTimerRef.current = null
+                if (pendingStampCountRef.current === 0) {
+                  void refreshCalendarsRef.current()
+                }
+              }, 320)
+            }
           }
-          for (const ev of existingList) {
-            await removeDayFromExistingEvent(backend, entityId, ev, dateStr)
-          }
-          await refreshCalendars()
-          return
-        }
+        })
 
-        const profile = config.profiles.find((p) => p.id === activeStampProfileId)
-        if (!profile) return
-
-        const writeInput = buildWriteInputFromProfile(profile, person.id, dateStr, dateStr)
-
-        if (existingList.length === 1 && (!existingList[0].isAllDay || existingList[0].startDate === existingList[0].endDate)) {
-          await backend.updateEvent(
-            entityId,
-            toExistingRef(existingList[0]),
-            writeInput,
-            getSupportedFeatures(entityId),
-          )
-        } else {
-          for (const ev of existingList) {
-            await removeDayFromExistingEvent(backend, entityId, ev, dateStr)
-          }
-          await backend.createEvent(entityId, writeInput)
-        }
-
-        await refreshCalendars()
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Fehler beim Speichern'
-        setSyncStatus('error')
-        setSyncError(msg)
-        addToast('error', msg)
-        await refreshCalendars()
-      }
+      await stampQueueRef.current
     },
     [
       activeStampProfileId,
@@ -1259,10 +1325,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       buildWriteInputFromProfile,
       config.persons,
       config.profiles,
-      eventsByCalendar,
+      config.timeZone,
       getBackend,
       getSupportedFeatures,
-      refreshCalendars,
       removeDayFromExistingEvent,
     ],
   )

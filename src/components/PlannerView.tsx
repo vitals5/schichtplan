@@ -4,10 +4,11 @@ import {
   ChevronLeft,
   ChevronRight,
   HeartPulse,
-  Paintbrush,
   Repeat,
+  SlidersHorizontal,
   User,
   Users,
+  Zap,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import {
@@ -147,12 +148,13 @@ export function PlannerView() {
           </div>
         </div>
 
-        {/* Row 2: Person chips (in Single view or legend) + Core Action Buttons */}
+        {/* Row 2: Person chips (active stamp / view target) + Mode & Action Tools */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E4DF] pt-3 dark:border-[#2C3038]">
           {/* Person Legend / Selector */}
           <div className="flex flex-wrap items-center gap-1.5">
             {config.persons.map((person) => {
               const selected = person.id === selectedPersonId
+              const isHighlighted = (scopeMode === 'single' || paintMode) && selected
               return (
                 <button
                   key={person.id}
@@ -161,7 +163,7 @@ export function PlannerView() {
                     setSelectedPersonId(person.id)
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                    scopeMode === 'single' && selected
+                    isHighlighted
                       ? 'border-[#18181B] bg-[#18181B] text-white dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111214]'
                       : 'border-[#E5E4DF] bg-[#F7F7F5] text-[#52525B] hover:text-[#18181B] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA]'
                   }`}
@@ -178,18 +180,38 @@ export function PlannerView() {
 
           {/* Core Action Tools */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPaintMode(!paintMode)}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                paintMode
-                  ? 'border-[#2563EB] bg-[#2563EB] text-white shadow-xs'
-                  : 'border-[#E5E4DF] bg-[#FFFFFF] text-[#18181B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#F4F4F5]'
-              }`}
+            <div
+              role="group"
+              aria-label="Eingabemodus"
+              className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]"
             >
-              <Paintbrush className="h-3.5 w-3.5" />
-              <span>Stempel-Modus</span>
-            </button>
+              <button
+                type="button"
+                aria-pressed={paintMode}
+                onClick={() => setPaintMode(true)}
+                className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  paintMode
+                    ? 'bg-[#2563EB] text-white shadow-xs'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Schnell</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={!paintMode}
+                onClick={() => setPaintMode(false)}
+                className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  !paintMode
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs dark:bg-[#22252B] dark:text-[#F4F4F5]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Details</span>
+              </button>
+            </div>
 
             <button
               type="button"

@@ -182,7 +182,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <main
         className={`mx-auto max-w-7xl px-2.5 pt-3 sm:px-6 sm:pt-5 md:pb-10 ${
-          paintMode ? 'pb-64' : 'pb-28'
+          paintMode && activeTab === 'planner' ? 'pb-40' : 'pb-28'
         }`}
       >
         {syncError && syncStatus === 'error' && (
@@ -211,7 +211,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed right-3 bottom-[calc(4.75rem+max(0.5rem,env(safe-area-inset-bottom)))] z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5"
+          className={`fixed right-3 z-50 flex max-w-sm flex-col gap-2 sm:right-5 md:bottom-5 ${
+            paintMode && activeTab === 'planner'
+              ? 'bottom-[calc(8.25rem+max(0.5rem,env(safe-area-inset-bottom)))]'
+              : 'bottom-[calc(4.75rem+max(0.5rem,env(safe-area-inset-bottom)))]'
+          }`}
         >
           {toasts.map((toast) => (
             <div

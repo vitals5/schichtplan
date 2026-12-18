@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, type PointerEvent } from 'react'
 import { Car, Home, Moon, Plus, Sparkles } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { CalendarShiftEvent, HouseholdPerson, ShiftProfile } from '../types'
@@ -29,6 +29,10 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
     stampDay,
   } = useApp()
 
+  const longPressTimerRef = useRef<number | null>(null)
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null)
+  const suppressNextClickRef = useRef<boolean>(false)
+
   const weekCells = useMemo(() => getWeekDays(currentDate), [currentDate])
   const today = useMemo(() => todayYmd(config.timeZone), [config.timeZone])
 
@@ -52,7 +56,43 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
     return map
   }, [config.profiles])
 
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    pressOriginRef.current = null
+  }
+
+  const handleRowPointerDown = (dateStr: string, e: PointerEvent<HTMLDivElement>) => {
+    if (!paintMode || e.pointerType !== 'touch') return
+    clearLongPress()
+    pressOriginRef.current = { x: e.clientX, y: e.clientY }
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null
+      pressOriginRef.current = null
+      suppressNextClickRef.current = true
+      onSelectDay(dateStr)
+    }, 450)
+  }
+
+  const handleRowPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (longPressTimerRef.current === null || !pressOriginRef.current) return
+    if (
+      Math.hypot(
+        e.clientX - pressOriginRef.current.x,
+        e.clientY - pressOriginRef.current.y,
+      ) > 10
+    ) {
+      clearLongPress()
+    }
+  }
+
   const handleRowClick = (personId: string, dateStr: string) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false
+      return
+    }
     if (paintMode) {
       void stampDay(personId || activePaintPersonId || '', dateStr)
       return
@@ -163,6 +203,15 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                   <div
                     key={person.id}
                     onClick={() => handleRowClick(person.id, cell.dateStr)}
+                    onContextMenu={(e) => {
+                      if (!paintMode) return
+                      e.preventDefault()
+                      onSelectDay(cell.dateStr)
+                    }}
+                    onPointerDown={(e) => handleRowPointerDown(cell.dateStr, e)}
+                    onPointerMove={handleRowPointerMove}
+                    onPointerUp={clearLongPress}
+                    onPointerCancel={clearLongPress}
                     className={`flex flex-col gap-2 px-3.5 py-2.5 transition lg:flex-row lg:items-center lg:justify-between ${
                       paintMode
                         ? 'cursor-crosshair hover:bg-[#2563EB]/[0.05]'

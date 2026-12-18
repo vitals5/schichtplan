@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, type PointerEvent } from 'react'
 import { Home, Moon, Sparkles } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { CalendarShiftEvent, HouseholdPerson, ShiftProfile } from '../types'
@@ -28,6 +28,10 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
     stampDay,
     lastStampedKey,
   } = useApp()
+
+  const longPressTimerRef = useRef<number | null>(null)
+  const pressOriginRef = useRef<{ x: number; y: number } | null>(null)
+  const suppressNextClickRef = useRef<boolean>(false)
 
   const { year, month } = useMemo(() => parseYmd(currentDate), [currentDate])
   const gridCells = useMemo(() => getMonthGridDays(year, month), [year, month])
@@ -73,7 +77,43 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
     )
   }
 
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    pressOriginRef.current = null
+  }
+
+  const handlePointerDown = (dateStr: string, e: PointerEvent<HTMLButtonElement>) => {
+    if (!paintMode || e.pointerType !== 'touch') return
+    clearLongPress()
+    pressOriginRef.current = { x: e.clientX, y: e.clientY }
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null
+      pressOriginRef.current = null
+      suppressNextClickRef.current = true
+      onSelectDay(dateStr)
+    }, 450)
+  }
+
+  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    if (longPressTimerRef.current === null || !pressOriginRef.current) return
+    if (
+      Math.hypot(
+        e.clientX - pressOriginRef.current.x,
+        e.clientY - pressOriginRef.current.y,
+      ) > 10
+    ) {
+      clearLongPress()
+    }
+  }
+
   const handleCellClick = (dateStr: string) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false
+      return
+    }
     if (paintMode && activePaintPersonId) {
       void stampDay(activePaintPersonId, dateStr)
       return
@@ -112,7 +152,17 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
             <button
               key={cell.dateStr}
               type="button"
+              data-date={cell.dateStr}
               onClick={() => handleCellClick(cell.dateStr)}
+              onContextMenu={(e) => {
+                if (!paintMode) return
+                e.preventDefault()
+                onSelectDay(cell.dateStr)
+              }}
+              onPointerDown={(e) => handlePointerDown(cell.dateStr, e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={clearLongPress}
+              onPointerCancel={clearLongPress}
               aria-label={`${cell.dateStr}${dayOverlays[0] ? ` (${dayOverlays[0].summary})` : ''}`}
               className={`group relative flex min-h-[82px] flex-col items-stretch border-r border-b border-[#E5E4DF] p-1 text-left transition last:border-r-0 sm:min-h-[116px] sm:p-2 dark:border-[#2C3038] ${
                 (index + 1) % 7 === 0 ? 'border-r-0' : ''
