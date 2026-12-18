@@ -6,6 +6,7 @@ import type { ShiftProfile, ShiftProfileCategory } from '../types'
 import { hexToRgba } from '../utils/colors'
 import { isNightShiftTimes } from '../utils/timezone'
 import { formatHoursDe, round2 } from '../utils/workStats'
+import { NumberInput } from './NumberInput'
 
 const CATEGORY_OPTIONS: Array<{ value: ShiftProfileCategory; label: string }> = [
   { value: 'work', label: 'Arbeit' },
@@ -352,15 +353,16 @@ export function ProfilesView() {
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       Pause (Min.)
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={180}
+                      fallback={0}
+                      integer
                       value={editing.breakMin ?? 0}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setEditing({
                           ...editing,
-                          breakMin: Math.max(0, Number(e.target.value) || 0),
+                          breakMin: val,
                         })
                       }
                       className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#111214]"
@@ -386,15 +388,16 @@ export function ProfilesView() {
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       Anfahrt (Min.)
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={240}
+                      fallback={0}
+                      integer
                       value={editing.commuteBeforeMin}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setEditing({
                           ...editing,
-                          commuteBeforeMin: Math.max(0, Number(e.target.value) || 0),
+                          commuteBeforeMin: val,
                         })
                       }
                       className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#111214]"
@@ -404,15 +407,16 @@ export function ProfilesView() {
                     <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       Rückfahrt (Min.)
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={240}
+                      fallback={0}
+                      integer
                       value={editing.commuteAfterMin}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setEditing({
                           ...editing,
-                          commuteAfterMin: Math.max(0, Number(e.target.value) || 0),
+                          commuteAfterMin: val,
                         })
                       }
                       className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#111214]"

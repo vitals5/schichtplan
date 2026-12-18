@@ -28,6 +28,7 @@ import {
   isNightShiftTimes,
 } from '../utils/timezone'
 import { formatHoursDe, round2 } from '../utils/workStats'
+import { NumberInput } from './NumberInput'
 
 interface DayDetailModalProps {
   dateStr: string
@@ -488,15 +489,16 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Pause (Min.)
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={180}
+                        fallback={0}
+                        integer
                         value={editor.breakMin}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setEditor({
                             ...editor,
-                            breakMin: Math.max(0, Number(e.target.value) || 0),
+                            breakMin: val,
                           })
                         }
                         className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -506,15 +508,16 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Anfahrt (Min.)
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={240}
+                        fallback={0}
+                        integer
                         value={editor.commuteBeforeMin}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setEditor({
                             ...editor,
-                            commuteBeforeMin: Math.max(0, Number(e.target.value) || 0),
+                            commuteBeforeMin: val,
                           })
                         }
                         className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -524,15 +527,16 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
                       <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         Rückfahrt (Min.)
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={240}
+                        fallback={0}
+                        integer
                         value={editor.commuteAfterMin}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setEditor({
                             ...editor,
-                            commuteAfterMin: Math.max(0, Number(e.target.value) || 0),
+                            commuteAfterMin: val,
                           })
                         }
                         className="w-full rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2.5 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"

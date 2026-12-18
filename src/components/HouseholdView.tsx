@@ -30,6 +30,7 @@ import {
   resolveDailyTargetHours,
   resolvePersonWorkConfig,
 } from '../utils/workStats'
+import { NumberInput } from './NumberInput'
 
 const ISO_WEEKDAYS: Array<{ iso: number; label: string }> = [
   { iso: 1, label: 'Mo' },
@@ -608,15 +609,14 @@ export function HouseholdView() {
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                               Soll-Stunden / Woche
                             </label>
-                            <input
-                              type="number"
-                              step="0.5"
+                            <NumberInput
                               min={0}
                               max={84}
+                              fallback={0}
                               value={wc.targetHoursPerWeek}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 updateEditingWorkConfig({
-                                  targetHoursPerWeek: Math.max(0, Number(e.target.value) || 0),
+                                  targetHoursPerWeek: val,
                                 })
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -626,18 +626,14 @@ export function HouseholdView() {
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                               Soll-Tage / Woche
                             </label>
-                            <input
-                              type="number"
-                              step="0.5"
+                            <NumberInput
                               min={0.5}
                               max={7}
+                              fallback={1}
                               value={wc.targetDaysPerWeek}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 updateEditingWorkConfig({
-                                  targetDaysPerWeek: Math.min(
-                                    7,
-                                    Math.max(0.5, Number(e.target.value) || 1),
-                                  ),
+                                  targetDaysPerWeek: val,
                                 })
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -650,15 +646,14 @@ export function HouseholdView() {
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                               Soll-Stunden / Monat
                             </label>
-                            <input
-                              type="number"
-                              step="0.5"
+                            <NumberInput
                               min={0}
                               max={350}
+                              fallback={0}
                               value={wc.targetHoursPerMonth ?? 160}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 updateEditingWorkConfig({
-                                  targetHoursPerMonth: Math.max(0, Number(e.target.value) || 0),
+                                  targetHoursPerMonth: val,
                                 })
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -668,18 +663,15 @@ export function HouseholdView() {
                             <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                               Soll-Tage / Monat
                             </label>
-                            <input
-                              type="number"
-                              step="1"
+                            <NumberInput
                               min={1}
                               max={31}
+                              fallback={1}
+                              integer
                               value={wc.targetDaysPerMonth ?? 20}
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 updateEditingWorkConfig({
-                                  targetDaysPerMonth: Math.min(
-                                    31,
-                                    Math.max(1, Number(e.target.value) || 1),
-                                  ),
+                                  targetDaysPerMonth: val,
                                 })
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -802,15 +794,14 @@ export function HouseholdView() {
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                             Jahresurlaub (Basis-Tage)
                           </label>
-                          <input
-                            type="number"
-                            step="0.5"
+                          <NumberInput
                             min={0}
                             max={60}
+                            fallback={0}
                             value={wc.annualVacationBaseDays}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateEditingWorkConfig({
-                                annualVacationBaseDays: Math.max(0, Number(e.target.value) || 0),
+                                annualVacationBaseDays: val,
                               })
                             }
                             className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
@@ -821,17 +812,16 @@ export function HouseholdView() {
                           <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                             Resturlaub Vorjahr (Tage)
                           </label>
-                          <input
-                            type="number"
-                            step="0.5"
+                          <NumberInput
                             min={0}
                             max={60}
+                            fallback={0}
                             value={carryOver}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateEditingWorkConfig({
                                 vacationCarryOverByYear: {
                                   ...(wc.vacationCarryOverByYear ?? {}),
-                                  [yrKey]: Math.max(0, Number(e.target.value) || 0),
+                                  [yrKey]: val,
                                 },
                               })
                             }
@@ -862,20 +852,17 @@ export function HouseholdView() {
                             <label className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                               Manuelle Stunden-Vorgabe (optional):
                             </label>
-                            <input
-                              type="number"
-                              step="0.5"
+                            <NumberInput
+                              allowEmpty
                               min={0}
                               max={600}
-                              value={wc.annualVacationHoursOverride ?? ''}
+                              value={wc.annualVacationHoursOverride}
                               placeholder={String(ent.baseHours)}
-                              onChange={(e) => {
-                                const raw = e.target.value.trim()
+                              onChange={(val) =>
                                 updateEditingWorkConfig({
-                                  annualVacationHoursOverride:
-                                    raw === '' ? undefined : Math.max(0, Number(raw) || 0),
+                                  annualVacationHoursOverride: val,
                                 })
-                              }}
+                              }
                               className="w-24 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-2 py-1 font-mono text-xs tabular-nums dark:border-[#2C3038] dark:bg-[#191B1F]"
                             />
                           </div>
@@ -949,17 +936,17 @@ export function HouseholdView() {
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                                 Überstunden-Vortrag (h)
                               </label>
-                              <input
-                                type="number"
-                                step="0.5"
+                              <NumberInput
+                                allowNegative
+                                fallback={0}
                                 value={adj.overtimeCarryOverHours ?? 0}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   updateEditingWorkConfig({
                                     yearAdjustments: {
                                       ...(wc.yearAdjustments ?? {}),
                                       [yrKey]: {
                                         ...adj,
-                                        overtimeCarryOverHours: Number(e.target.value) || 0,
+                                        overtimeCarryOverHours: val,
                                       },
                                     },
                                   })
@@ -971,21 +958,17 @@ export function HouseholdView() {
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                                 Genommener Urlaub (Startsaldo T)
                               </label>
-                              <input
-                                type="number"
-                                step="0.5"
+                              <NumberInput
                                 min={0}
+                                fallback={0}
                                 value={adj.vacationUsedOffset ?? 0}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   updateEditingWorkConfig({
                                     yearAdjustments: {
                                       ...(wc.yearAdjustments ?? {}),
                                       [yrKey]: {
                                         ...adj,
-                                        vacationUsedOffset: Math.max(
-                                          0,
-                                          Number(e.target.value) || 0,
-                                        ),
+                                        vacationUsedOffset: val,
                                       },
                                     },
                                   })
@@ -997,18 +980,18 @@ export function HouseholdView() {
                               <label className="mb-1 block text-[11px] font-semibold text-[#52525B] dark:text-[#A1A1AA]">
                                 Bisherige Krankentage (Startsaldo)
                               </label>
-                              <input
-                                type="number"
-                                step="1"
+                              <NumberInput
                                 min={0}
+                                fallback={0}
+                                integer
                                 value={adj.sickDaysOffset ?? 0}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   updateEditingWorkConfig({
                                     yearAdjustments: {
                                       ...(wc.yearAdjustments ?? {}),
                                       [yrKey]: {
                                         ...adj,
-                                        sickDaysOffset: Math.max(0, Number(e.target.value) || 0),
+                                        sickDaysOffset: val,
                                       },
                                     },
                                   })
