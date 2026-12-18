@@ -55,7 +55,7 @@ cd android
 apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-Prebuilt signed APKs are published on [GitHub Releases](https://github.com/vitals5/schichtplan-pwa/releases/latest).
+Prebuilt signed APKs are published on [GitHub Releases](https://github.com/vitals5/schichtplan/releases/latest).
 
 ## Optional Build-Time Defaults
 

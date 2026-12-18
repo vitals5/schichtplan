@@ -6,10 +6,10 @@
   "codeowners": ["@vitals5"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom"],
-  "documentation": "https://github.com/vitals5/schichtplan-pwa",
+  "documentation": "https://github.com/vitals5/schichtplan",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/vitals5/schichtplan-pwa/issues",
+  "issue_tracker": "https://github.com/vitals5/schichtplan/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.9.0"
+  "version": "1.10.0"
 }

@@ -42,6 +42,7 @@ export function httpUrlToWsUrl(baseUrl: string): string {
 export class HAWebSocketClient {
   private baseUrl: string
   private accessToken: string
+  private getAccessToken?: (forceRefresh?: boolean) => Promise<string>
   private createWebSocket: WebSocketFactory
   private ws: WebSocket | null = null
   private connectPromise: Promise<void> | null = null
@@ -53,11 +54,13 @@ export class HAWebSocketClient {
   constructor(options: {
     baseUrl: string
     accessToken: string
+    getAccessToken?: (forceRefresh?: boolean) => Promise<string>
     createWebSocket?: WebSocketFactory
     timeoutMs?: number
   }) {
     this.baseUrl = options.baseUrl
     this.accessToken = options.accessToken
+    this.getAccessToken = options.getAccessToken
     this.createWebSocket =
       options.createWebSocket ?? ((url: string) => new WebSocket(url))
     this.timeoutMs = options.timeoutMs ?? 12_000
@@ -140,12 +143,36 @@ export class HAWebSocketClient {
         }
 
         if (msg.type === 'auth_required') {
-          socket.send(
-            JSON.stringify({
-              type: 'auth',
-              access_token: this.accessToken,
-            }),
-          )
+          void (async () => {
+            try {
+              const token = this.getAccessToken
+                ? await this.getAccessToken(false)
+                : this.accessToken
+              if (token) {
+                this.accessToken = token
+              }
+              socket.send(
+                JSON.stringify({
+                  type: 'auth',
+                  access_token: token,
+                }),
+              )
+            } catch (err) {
+              clearTimeout(authTimer)
+              settled = true
+              const failure =
+                err instanceof Error
+                  ? new HAWebSocketError('auth_invalid', err.message)
+                  : new HAWebSocketError('auth_invalid', 'Authentication failed')
+              this.cleanupSocket(failure)
+              try {
+                socket.close()
+              } catch {
+                // ignore
+              }
+              reject(failure)
+            }
+          })()
           return
         }
 

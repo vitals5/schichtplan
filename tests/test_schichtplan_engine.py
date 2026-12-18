@@ -521,6 +521,151 @@ class SchichtPlanCalendarModelTests(unittest.TestCase):
         self.assertEqual(ser_all_day["start"], {"date": "2026-12-23"})
         self.assertEqual(ser_all_day["end"], {"date": "2026-12-24"})
 
+    def test_pwa_panel_routes_and_asset_resolution(self) -> None:
+        import tempfile
+
+        aiohttp_mod = types.ModuleType("aiohttp")
+        aiohttp_web = types.ModuleType("aiohttp.web")
+
+        class _FakeResponse:
+            def __init__(self, status: int = 200, text: str = "", body: bytes = b"", headers=None) -> None:
+                self.status = status
+                self.text = text
+                self.body = body
+                self.headers = headers or {}
+
+        class _FakeHTTPFound(Exception):
+            def __init__(self, location: str) -> None:
+                self.location = location
+
+        aiohttp_web.Response = _FakeResponse
+        aiohttp_web.Request = object
+        aiohttp_web.StreamResponse = object
+        aiohttp_web.HTTPFound = _FakeHTTPFound
+        aiohttp_mod.web = aiohttp_web
+
+        ha_mod = types.ModuleType("homeassistant")
+        ha_components = types.ModuleType("homeassistant.components")
+        ha_frontend = types.ModuleType("homeassistant.components.frontend")
+        ha_panel_custom = types.ModuleType("homeassistant.components.panel_custom")
+        ha_http = types.ModuleType("homeassistant.components.http")
+        ha_core = types.ModuleType("homeassistant.core")
+
+        class _FakeView:
+            pass
+
+        class _FakeStaticPathConfig:
+            def __init__(self, url_path: str, path: str, cache_headers: bool = True) -> None:
+                self.url_path = url_path
+                self.path = path
+                self.cache_headers = cache_headers
+
+        ha_http.HomeAssistantView = _FakeView
+        ha_http.StaticPathConfig = _FakeStaticPathConfig
+        ha_core.HomeAssistant = object
+
+        saved_modules = {
+            name: sys.modules.get(name)
+            for name in (
+                "aiohttp",
+                "aiohttp.web",
+                "homeassistant",
+                "homeassistant.components",
+                "homeassistant.components.frontend",
+                "homeassistant.components.panel_custom",
+                "homeassistant.components.http",
+                "homeassistant.core",
+                "custom_components.schichtplan.panel",
+            )
+        }
+        try:
+            sys.modules["aiohttp"] = aiohttp_mod
+            sys.modules["aiohttp.web"] = aiohttp_web
+            sys.modules["homeassistant"] = ha_mod
+            sys.modules["homeassistant.components"] = ha_components
+            sys.modules["homeassistant.components.frontend"] = ha_frontend
+            sys.modules["homeassistant.components.panel_custom"] = ha_panel_custom
+            sys.modules["homeassistant.components.http"] = ha_http
+            sys.modules["homeassistant.core"] = ha_core
+
+            panel_spec = importlib.util.spec_from_file_location(
+                "custom_components.schichtplan.panel", COMP_DIR / "panel.py"
+            )
+            assert panel_spec and panel_spec.loader
+            panel_mod = importlib.util.module_from_spec(panel_spec)
+            sys.modules["custom_components.schichtplan.panel"] = panel_mod
+            panel_spec.loader.exec_module(panel_mod)
+        finally:
+            for name, prev in saved_modules.items():
+                if prev is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = prev
+
+        const_mod = sys.modules["custom_components.schichtplan.const"]
+        self.assertEqual(const_mod.PWA_URL_PATH, "/schichtplan-app")
+        self.assertEqual(panel_mod.SchichtPlanPwaRedirectView.url, "/schichtplan-app")
+        self.assertEqual(panel_mod.SchichtPlanPwaIndexView.url, "/schichtplan-app/")
+        self.assertEqual(
+            panel_mod.SchichtPlanPwaAssetView.url, "/schichtplan-app/{filename:.*}"
+        )
+        self.assertFalse(panel_mod.SchichtPlanPwaRedirectView.requires_auth)
+        self.assertFalse(panel_mod.SchichtPlanPwaIndexView.requires_auth)
+        self.assertFalse(panel_mod.SchichtPlanPwaAssetView.requires_auth)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            (dist / "assets").mkdir()
+            (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+            (dist / "manifest.webmanifest").write_text("{}", encoding="utf-8")
+            (dist / "sw.js").write_text("// sw", encoding="utf-8")
+            (dist / "workbox-1234.js").write_text("// wb", encoding="utf-8")
+            (dist / "assets" / "index-abc.js").write_text("console.log(1)", encoding="utf-8")
+            (dist / "pwa-192x192.png").write_bytes(b"\x89PNG")
+
+            idx = panel_mod.resolve_pwa_asset(dist, "index.html")
+            self.assertIsNotNone(idx)
+            self.assertEqual(idx[1], "text/html; charset=utf-8")
+            self.assertEqual(idx[2], "no-cache")
+
+            man = panel_mod.resolve_pwa_asset(dist, "manifest.webmanifest")
+            self.assertIsNotNone(man)
+            self.assertEqual(man[1], "application/manifest+json; charset=utf-8")
+            self.assertEqual(man[2], "no-cache")
+
+            sw = panel_mod.resolve_pwa_asset(dist, "sw.js")
+            self.assertIsNotNone(sw)
+            self.assertEqual(sw[1], "application/javascript; charset=utf-8")
+            self.assertEqual(sw[2], "no-cache")
+            self.assertEqual(sw[3].get("Service-Worker-Allowed"), "/schichtplan-app/")
+
+            wb = panel_mod.resolve_pwa_asset(dist, "workbox-1234.js")
+            self.assertIsNotNone(wb)
+            self.assertEqual(wb[2], "no-cache")
+
+            asset = panel_mod.resolve_pwa_asset(dist, "assets/index-abc.js")
+            self.assertIsNotNone(asset)
+            self.assertEqual(asset[2], "public, max-age=31536000, immutable")
+
+            icon = panel_mod.resolve_pwa_asset(dist, "pwa-192x192.png")
+            self.assertIsNotNone(icon)
+            self.assertEqual(icon[1], "image/png")
+            self.assertEqual(icon[2], "public, max-age=86400")
+
+            # Traversal and invalid paths must be blocked
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, "../const.py"))
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, "/etc/passwd"))
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, "assets/../../secret"))
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, "a\x00b"))
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, ""))
+            self.assertIsNone(panel_mod.resolve_pwa_asset(dist, "missing.js"))
+
+        # Check built frontend dist contains scoped PWA outputs
+        dist_dir = COMP_DIR / "frontend" / "dist"
+        self.assertTrue((dist_dir / "index.html").is_file())
+        self.assertTrue((dist_dir / "manifest.webmanifest").is_file())
+        self.assertTrue((dist_dir / "sw.js").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -646,6 +646,31 @@ export const de = {
   'quickHome.descriptionPrefix': 'Ersetzt den heutigen Eintrag sofort in Home Assistant mit ',
   'quickHome.allDayHome': 'Ganztägig zu Hause',
   'quickHome.timedHome': '{start}–{end} zu Hause',
+
+  // Standalone PWA & OAuth2
+  'pwa.signInTitle': 'SchichtPlan',
+  'pwa.signInSubtitle': 'Mit Home Assistant anmelden',
+  'pwa.signInDesc': 'Nutze dein reguläres Home-Assistant-Konto (inkl. 2FA/Passkey). Es sind keine manuellen Tokens oder CORS-Einstellungen nötig.',
+  'pwa.signInButton': 'Mit Home Assistant anmelden',
+  'pwa.signingIn': 'Anmeldung wird abgeschlossen…',
+  'pwa.signOut': 'Abmelden',
+  'pwa.signedOutToast': 'Erfolgreich von Home Assistant abgemeldet.',
+  'pwa.sessionExpired': 'Deine Home-Assistant-Sitzung ist abgelaufen. Bitte melde dich erneut an.',
+  'pwa.oauthStateMismatch': 'Sicherheitsprüfung bei der Anmeldung fehlgeschlagen. Bitte erneut versuchen.',
+  'pwa.oauthDenied': 'Anmeldung in Home Assistant abgebrochen oder verweigert ({error}).',
+  'pwa.oauthExchangeFailed': 'Anmeldung bei Home Assistant fehlgeschlagen.',
+  'pwa.connectedTitle': 'Mit Home Assistant verbunden (Standalone-App)',
+  'pwa.connectedDesc': 'Du bist über deinen regulären Home-Assistant-Login (OAuth2) angemeldet. Tokens werden automatisch im Hintergrund erneuert.',
+  'pwa.panelCardTitle': 'Eigenständige App (iOS / Windows)',
+  'pwa.panelCardDesc': 'Öffne die integrierte Standalone-PWA direkt aus Home Assistant, um SchichtPlan auf iPhone, iPad oder Windows mit eigenem Icon und Vollbildmodus zu installieren — ohne externes Hosting.',
+  'pwa.openStandaloneBtn': 'Standalone-App öffnen',
+  'pwa.installTitle': 'Als App installieren',
+  'pwa.installDescWindows': 'Installiere SchichtPlan als eigenständige App mit eigenem Icon im Vollbildfenster.',
+  'pwa.installBtn': 'App installieren',
+  'pwa.installIosHint': 'Auf iPhone / iPad in Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.',
+  'pwa.installGenericHint': 'Nutze das Installieren-Icon in der Adressleiste deines Browsers (Edge / Chrome), um SchichtPlan als App abzulegen.',
+  'pwa.runningStandalone': 'Läuft als installierte Standalone-App',
+  'layout.haAppBadge': 'HA App',
 } as const
 
 export type TranslationKey = keyof typeof de

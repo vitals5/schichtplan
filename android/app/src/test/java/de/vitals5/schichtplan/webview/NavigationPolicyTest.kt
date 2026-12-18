@@ -64,7 +64,7 @@ class NavigationPolicyTest {
         assertEquals(
             NavigationDecision.OPEN_EXTERNAL_BROWSER,
             NavigationPolicy.decideNavigation(
-                targetUrl = "https://github.com/vitals5/schichtplan-pwa",
+                targetUrl = "https://github.com/vitals5/schichtplan",
                 configuredBaseUrl = baseUrl,
                 isRedirect = false,
                 hasUserGesture = true,

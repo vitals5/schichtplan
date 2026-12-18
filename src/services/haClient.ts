@@ -1,4 +1,5 @@
 import { getActiveRuntimeLanguage, getLocaleTag, translate } from '../i18n'
+import { HAOAuthExpiredError } from './haOAuth'
 import type {
   AppConfig,
   HAConnectionTestResult,
@@ -75,23 +76,49 @@ export class HAClientError extends Error {
 export class HAClient implements CalendarBackend {
   private baseUrl: string
   private accessToken: string
+  private getAccessToken?: (forceRefresh?: boolean) => Promise<string>
+  private onAuthExpired?: () => void
   private fetchFn: typeof fetch
   private wsClient: HAWebSocketClient
 
   constructor(options: {
     baseUrl: string
     accessToken: string
+    getAccessToken?: (forceRefresh?: boolean) => Promise<string>
+    onAuthExpired?: () => void
     fetchFn?: typeof fetch
     createWebSocket?: WebSocketFactory
   }) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl)
     this.accessToken = options.accessToken.trim()
+    this.getAccessToken = options.getAccessToken
+    this.onAuthExpired = options.onAuthExpired
     this.fetchFn = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
     this.wsClient = new HAWebSocketClient({
       baseUrl: this.baseUrl,
       accessToken: this.accessToken,
+      getAccessToken: this.getAccessToken
+        ? async (forceRefresh) => {
+            try {
+              const token = await this.resolveAccessToken(Boolean(forceRefresh))
+              return token
+            } catch (err) {
+              if (err instanceof HAOAuthExpiredError) {
+                this.onAuthExpired?.()
+              }
+              throw err
+            }
+          }
+        : undefined,
       createWebSocket: options.createWebSocket,
     })
+  }
+
+  private async resolveAccessToken(forceRefresh = false): Promise<string> {
+    if (!this.getAccessToken) return this.accessToken
+    const token = await this.getAccessToken(forceRefresh)
+    this.accessToken = token
+    return token
   }
 
   private async triggerSensorRefresh(): Promise<void> {
@@ -188,7 +215,17 @@ export class HAClient implements CalendarBackend {
     if (!this.baseUrl) {
       throw new HAClientError(translate(lang, 'err.missingUrl'))
     }
-    if (!this.accessToken) {
+    let token: string
+    try {
+      token = await this.resolveAccessToken(false)
+    } catch (err) {
+      if (err instanceof HAOAuthExpiredError) {
+        this.onAuthExpired?.()
+        throw new HAClientError(err.message, 401)
+      }
+      throw err
+    }
+    if (!token) {
       throw new HAClientError(translate(lang, 'err.missingToken'))
     }
     if (isMixedContentBlocked(this.baseUrl)) {
@@ -202,25 +239,42 @@ export class HAClient implements CalendarBackend {
     }
 
     const url = `${this.baseUrl}${path}`
-    const headers = new Headers(init.headers)
-    headers.set('Authorization', `Bearer ${this.accessToken}`)
-    if (init.body && !headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json')
+    const doFetch = async (bearer: string): Promise<Response> => {
+      const headers = new Headers(init.headers)
+      headers.set('Authorization', `Bearer ${bearer}`)
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json')
+      }
+      try {
+        return await this.fetchFn(url, { ...init, headers })
+      } catch (err) {
+        const origin =
+          typeof window !== 'undefined' ? window.location.origin : 'https://ha.example.com'
+        throw new HAClientError(
+          err instanceof Error
+            ? translate(lang, 'err.networkCors', { message: err.message })
+            : translate(lang, 'err.networkGeneric'),
+          undefined,
+          translate(lang, 'err.corsHint', { origin }),
+        )
+      }
     }
 
-    let response: Response
-    try {
-      response = await this.fetchFn(url, { ...init, headers })
-    } catch (err) {
-      const origin =
-        typeof window !== 'undefined' ? window.location.origin : 'https://ha.example.com'
-      throw new HAClientError(
-        err instanceof Error
-          ? translate(lang, 'err.networkCors', { message: err.message })
-          : translate(lang, 'err.networkGeneric'),
-        undefined,
-        translate(lang, 'err.corsHint', { origin }),
-      )
+    let response = await doFetch(token)
+
+    if (response.status === 401 && this.getAccessToken) {
+      try {
+        const refreshed = await this.resolveAccessToken(true)
+        if (refreshed) {
+          response = await doFetch(refreshed)
+        }
+      } catch (err) {
+        if (err instanceof HAOAuthExpiredError) {
+          this.onAuthExpired?.()
+          throw new HAClientError(err.message, 401)
+        }
+        throw err
+      }
     }
 
     if (response.status === 401) {

@@ -2,7 +2,7 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Add Integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=schichtplan)
-[![Latest Release](https://img.shields.io/github/v/release/vitals5/schichtplan-pwa)](https://github.com/vitals5/schichtplan-pwa/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/vitals5/schichtplan)](https://github.com/vitals5/schichtplan/releases/latest)
 
 **SchichtPlan** is a Home Assistant custom integration with an embedded sidebar panel and a lightweight native Android app for household shift scheduling, working-time & vacation tracking, and calendar-based occupancy detection.
 
@@ -13,6 +13,7 @@
 - **Native Home Assistant integration** (`custom_components/schichtplan`) — no separate web hosting, no manual CORS setup, and no access tokens required.
 - **Embedded sidebar panel** (`/schichtplan`) using your active Home Assistant session with live synchronization across devices.
 - **Companion Android APK** ([`android/`](android/README.md)) that wraps the `/schichtplan` subpanel as a standalone fullscreen app with persistent login and strict HTTPS/TLS security.
+- **Standalone PWA for iOS, iPadOS & Windows** served directly by Home Assistant at `https://<your-ha-host>/schichtplan-app/` — same-origin OAuth2 login, zero extra hosting, no CORS setup, and its own manifest scope alongside the Home Assistant app.
 - **Fully bilingual UI (English & German)** — automatically follows your Home Assistant user language, browser language, or Android app language (with a manual override in Settings).
 
 ---
@@ -34,7 +35,7 @@
 
 1. Open **HACS → Integrations** in Home Assistant.
 2. Open the menu (`⋮`) → **Custom repositories**.
-3. Add `https://github.com/vitals5/schichtplan-pwa` with category **Integration**.
+3. Add `https://github.com/vitals5/schichtplan` with category **Integration**.
 4. Download **SchichtPlan** and restart Home Assistant.
 
 ### 2. Add the Integration
@@ -51,9 +52,25 @@
 
 ---
 
+## Standalone PWA (iOS, iPadOS & Windows)
+
+Home Assistant serves a dedicated same-origin PWA directly from the integration bundle at:
+
+```text
+https://<your-ha-host>/schichtplan-app/
+```
+
+- **Same-origin HA login (OAuth2):** Sign in with your normal Home Assistant account (including 2FA/passkeys). Tokens refresh silently in the background — no manual access tokens or CORS configuration required.
+- **Separate app scope:** Uses its own `manifest.webmanifest` and scoped service worker (`/schichtplan-app/`), so it installs with the SchichtPlan name and icon right alongside the Home Assistant app.
+- **Windows (Edge / Chrome):** Open `https://<your-ha-host>/schichtplan-app/` (or click **Open standalone app** in the sidebar panel's **Settings** tab) and click the **Install** icon in the address bar or the in-app install button.
+- **iOS / iPadOS (Safari):** Open `https://<your-ha-host>/schichtplan-app/`, tap **Share → Add to Home Screen**.
+- **No double deployment:** `npm run build:ha` builds both the sidebar panel and the standalone PWA from the same bundle under `custom_components/schichtplan/frontend/dist/`.
+
+---
+
 ## Android App
 
-A lightweight native Kotlin Android APK (`minSdk 26`, `targetSdk 35`, signed release builds on [GitHub Releases](https://github.com/vitals5/schichtplan-pwa/releases/latest)) runs the `/schichtplan` subpanel as a standalone fullscreen app:
+A lightweight native Kotlin Android APK (`minSdk 26`, `targetSdk 35`, signed release builds on [GitHub Releases](https://github.com/vitals5/schichtplan/releases/latest)) runs the `/schichtplan` subpanel as a standalone fullscreen app:
 
 - **Embedded WebView (default & recommended)** — Standalone app experience with persistent cookies/storage and a one-time Home Assistant login. The Home Assistant sidebar hamburger button is automatically hidden inside the standalone app while remaining visible in normal browser/HA panel sessions.
 - **Optional Companion App shortcut** — Can alternatively launch `/schichtplan` directly inside the official Home Assistant Companion App (`io.homeassistant.companion.android`) without a second login.

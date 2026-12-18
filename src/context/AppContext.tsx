@@ -24,6 +24,19 @@ import { HAClient, normalizeBaseUrl } from '../services/haClient'
 import { HAPanelBackend } from '../services/haPanelBackend'
 import { getHAPanelBridge, isStandaloneAndroidApp } from '../services/haPanelBridge'
 import {
+  buildOAuthAuthorizeUrl,
+  clearStoredOAuthTokens,
+  createAndStoreOAuthState,
+  exchangeOAuthCode,
+  extractOAuthCallbackParams,
+  getOAuthRedirectUri,
+  getValidOAuthAccessToken,
+  isSameOriginHAPwa,
+  loadStoredOAuthTokens,
+  revokeOAuthTokens,
+  verifyAndConsumeOAuthState,
+} from '../services/haOAuth'
+import {
   loadCachedEvents,
   loadCachedOverlays,
   loadStoredAppConfig,
@@ -85,6 +98,7 @@ export type AppTab =
   | 'settings'
 export type PlannerViewMode = 'month' | 'week'
 export type PlannerScopeMode = 'household' | 'single'
+export type OAuthStatus = 'idle' | 'authenticating' | 'authenticated' | 'unauthenticated'
 
 export interface ToastItem {
   id: string
@@ -114,7 +128,12 @@ interface AppContextValue {
   config: AppConfig
   connection: HAConnectionConfig
   isHAPanel: boolean
+  isSameOriginPwa: boolean
   isAndroidApp: boolean
+  oauthStatus: OAuthStatus
+  oauthError: string | null
+  startOAuthLogin: () => void
+  logoutOAuth: () => Promise<void>
   haPanelNarrow: boolean
   theme: ThemePreference
   languagePreference: LanguagePreference
@@ -356,19 +375,39 @@ function buildPersonsFromDiscoveredCalendars(
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const panelBridge = useMemo(() => getHAPanelBridge(), [])
   const isHAPanel = Boolean(panelBridge)
+  const isSameOriginPwa = useMemo(() => !panelBridge && isSameOriginHAPwa(), [panelBridge])
   const isAndroidApp = useMemo(() => isStandaloneAndroidApp(), [])
 
   const [config, setConfig] = useState<AppConfig>(() => loadStoredAppConfig())
   const [connection, setConnection] = useState<HAConnectionConfig>(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
     if (panelBridge) {
       return {
         mode: 'ha_panel',
-        baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
+        baseUrl: origin,
+        accessToken: '',
+      }
+    }
+    if (isSameOriginPwa) {
+      return {
+        mode: 'ha_oauth',
+        baseUrl: origin,
         accessToken: '',
       }
     }
     return loadStoredConnection()
   })
+  const [oauthStatus, setOauthStatus] = useState<OAuthStatus>(() => {
+    if (!isSameOriginPwa) return 'idle'
+    if (typeof window === 'undefined') return 'unauthenticated'
+    const params = extractOAuthCallbackParams(window.location.search)
+    if (params.code || params.error) return 'authenticating'
+    return loadStoredOAuthTokens(window.location.origin) ? 'authenticated' : 'unauthenticated'
+  })
+  const [oauthError, setOauthError] = useState<string | null>(null)
+  const oauthCallbackHandledRef = useRef(false)
+  const oauthStatusRef = useRef<OAuthStatus>(oauthStatus)
+  oauthStatusRef.current = oauthStatus
   const [connectionEpoch, setConnectionEpoch] = useState(0)
   const [theme, setThemeState] = useState<ThemePreference>(() => loadStoredTheme())
   const [haPanelDarkMode, setHaPanelDarkMode] = useState<boolean>(
@@ -398,17 +437,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
   const isHAConfigured =
     connection.mode === 'ha_panel' ||
+    (connection.mode === 'ha_oauth' && oauthStatus === 'authenticated') ||
     (connection.mode === 'ha' &&
       Boolean(connection.baseUrl.trim() && connection.accessToken.trim()))
   const connectionKey = useMemo(() => {
     if (connection.mode === 'ha_panel') return 'ha_panel'
     if (connection.mode === 'demo') return 'demo'
+    if (connection.mode === 'ha_oauth') {
+      return `ha_oauth::${normalizeBaseUrl(connection.baseUrl)}`
+    }
     return `ha::${normalizeBaseUrl(connection.baseUrl)}::${connection.accessToken.trim()}`
   }, [connection.accessToken, connection.baseUrl, connection.mode])
 
   const [backendReady, setBackendReady] = useState<boolean>(
     () =>
       !panelBridge &&
+      !isSameOriginPwa &&
       !(connection.mode === 'ha' && connection.baseUrl.trim() && connection.accessToken.trim()),
   )
   const [systemDark, setSystemDark] = useState<boolean>(() => {
@@ -434,16 +478,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const [eventsByCalendar, setEventsByCalendar] = useState<Record<string, CalendarShiftEvent[]>>(
-    () => (isHAConfigured && !panelBridge ? {} : loadCachedEvents()),
+    () => ((isHAConfigured || isSameOriginPwa) && !panelBridge ? {} : loadCachedEvents()),
   )
   const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() =>
-    isHAConfigured && !panelBridge ? [] : loadCachedOverlays(),
+    (isHAConfigured || isSameOriginPwa) && !panelBridge ? [] : loadCachedOverlays(),
   )
   const [yearEventsByCalendar, setYearEventsByCalendar] = useState<
     Record<string, CalendarShiftEvent[]>
-  >(() => (isHAConfigured && !panelBridge ? {} : loadCachedEvents()))
+  >(() => ((isHAConfigured || isSameOriginPwa) && !panelBridge ? {} : loadCachedEvents()))
   const [yearOverlayEvents, setYearOverlayEvents] = useState<OverlayEvent[]>(() =>
-    isHAConfigured && !panelBridge ? [] : loadCachedOverlays(),
+    (isHAConfigured || isSameOriginPwa) && !panelBridge ? [] : loadCachedOverlays(),
   )
   const [yearStatsLoading, setYearStatsLoading] = useState<boolean>(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
@@ -560,7 +604,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [config, isHAPanel])
 
   useEffect(() => {
-    if (connection.mode === 'ha_panel') return
+    if (connection.mode === 'ha_panel' || connection.mode === 'ha_oauth') return
     saveStoredConnection(connection)
   }, [connection])
 
@@ -586,6 +630,96 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 4500)
   }, [])
 
+  const handleOAuthExpired = useCallback(() => {
+    if (oauthStatusRef.current === 'unauthenticated') return
+    clearStoredOAuthTokens()
+    haClientRef.current?.close()
+    haClientRef.current = null
+    haClientKeyRef.current = ''
+    hydratedKeyRef.current = ''
+    setOauthError(t('pwa.sessionExpired'))
+    setOauthStatus('unauthenticated')
+    setSyncStatus('idle')
+    setSyncError(null)
+    addToast('error', t('pwa.sessionExpired'))
+  }, [addToast, t])
+  const handleOAuthExpiredRef = useRef(handleOAuthExpired)
+  handleOAuthExpiredRef.current = handleOAuthExpired
+
+  const startOAuthLogin = useCallback(() => {
+    if (typeof window === 'undefined') return
+    const state = createAndStoreOAuthState()
+    setOauthError(null)
+    window.location.assign(buildOAuthAuthorizeUrl(window.location.origin, state))
+  }, [])
+
+  const logoutOAuth = useCallback(async () => {
+    const origin =
+      connection.baseUrl || (typeof window !== 'undefined' ? window.location.origin : '')
+    const tokens = loadStoredOAuthTokens(origin)
+    await revokeOAuthTokens({ tokens })
+    haClientRef.current?.close()
+    haClientRef.current = null
+    haClientKeyRef.current = ''
+    hydratedKeyRef.current = ''
+    setEventsByCalendar({})
+    setOverlayEvents([])
+    setYearEventsByCalendar({})
+    setYearOverlayEvents([])
+    setRealPersonStates({})
+    setHaLiveSensors(null)
+    setManagedCalendars([])
+    setOauthError(null)
+    setOauthStatus('unauthenticated')
+    setSyncStatus('idle')
+    setSyncError(null)
+    addToast('info', t('pwa.signedOutToast'))
+  }, [addToast, connection.baseUrl, t])
+
+  useEffect(() => {
+    if (!isSameOriginPwa || typeof window === 'undefined') return
+    if (oauthCallbackHandledRef.current) return
+    const params = extractOAuthCallbackParams(window.location.search)
+    if (!params.code && !params.error) return
+    oauthCallbackHandledRef.current = true
+    const cleanUrl = getOAuthRedirectUri(window.location.origin)
+    window.history.replaceState({}, '', cleanUrl)
+
+    if (params.error) {
+      verifyAndConsumeOAuthState(params.state)
+      setOauthError(t('pwa.oauthDenied', { error: params.error }))
+      setOauthStatus('unauthenticated')
+      return
+    }
+
+    if (!verifyAndConsumeOAuthState(params.state)) {
+      setOauthError(t('pwa.oauthStateMismatch'))
+      setOauthStatus('unauthenticated')
+      return
+    }
+
+    const origin = window.location.origin
+    setOauthStatus('authenticating')
+    setOauthError(null)
+    void exchangeOAuthCode({ origin, code: params.code! })
+      .then(() => {
+        setConnection({
+          mode: 'ha_oauth',
+          baseUrl: origin,
+          accessToken: '',
+        })
+        setOauthError(null)
+        setOauthStatus('authenticated')
+        setConnectionEpoch((n) => n + 1)
+      })
+      .catch((err) => {
+        setOauthError(err instanceof Error ? err.message : t('pwa.oauthExchangeFailed'))
+        setOauthStatus('unauthenticated')
+      })
+    // Run once per mount to avoid double-exchanging single-use OAuth codes in StrictMode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSameOriginPwa])
+
   const getBackend = useCallback(
     (override?: HAConnectionConfig): CalendarBackend => {
       const target = override ?? connection
@@ -594,6 +728,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (target.mode === 'demo') {
         return demoBackendRef.current
+      }
+      if (target.mode === 'ha_oauth') {
+        const origin = normalizeBaseUrl(target.baseUrl)
+        const clientKey = `ha_oauth::${origin}`
+        if (haClientRef.current && haClientKeyRef.current === clientKey) {
+          return haClientRef.current
+        }
+        haClientRef.current?.close()
+        const client = new HAClient({
+          baseUrl: origin,
+          accessToken: '',
+          getAccessToken: (forceRefresh) =>
+            getValidOAuthAccessToken({ origin, forceRefresh }),
+          onAuthExpired: () => handleOAuthExpiredRef.current(),
+        })
+        haClientRef.current = client
+        haClientKeyRef.current = clientKey
+        return client
       }
       const clientKey = `${normalizeBaseUrl(target.baseUrl)}::${target.accessToken.trim()}`
       if (haClientRef.current && haClientKeyRef.current === clientKey) {
@@ -635,9 +787,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshCalendars = useCallback(async () => {
     if (!backendReady) return
+    if (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') return
     if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
       setSyncStatus('offline')
-      setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
+      setSyncError(t('err.missingUrlOrToken'))
       return
     }
 
@@ -759,6 +912,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     connection.baseUrl,
     connection.mode,
     getBackend,
+    oauthStatus,
   ])
 
   useEffect(() => {
@@ -768,6 +922,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshYearCalendars = useCallback(
     async (yearOverride?: number) => {
       if (!backendReady) return
+      if (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') return
       if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
         return
       }
@@ -846,6 +1001,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       connection.accessToken,
       connection.baseUrl,
       connection.mode,
+      oauthStatus,
       getBackend,
     ],
   )
@@ -894,7 +1050,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Unified startup & connection-switch hydration (both HA Panel and Standalone HA modes)
   useEffect(() => {
     if (connection.mode === 'demo') {
-      if (prevConnModeRef.current === 'ha') {
+      if (prevConnModeRef.current === 'ha' || prevConnModeRef.current === 'ha_oauth') {
         haClientRef.current?.close()
         haClientRef.current = null
         haClientKeyRef.current = ''
@@ -912,12 +1068,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return
     }
 
+    if (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') {
+      prevConnModeRef.current = 'ha_oauth'
+      hydratedKeyRef.current = ''
+      setBackendReady(false)
+      return
+    }
+
     if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
       prevConnModeRef.current = 'ha'
       hydratedKeyRef.current = ''
       setBackendReady(true)
       setSyncStatus('offline')
-      setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
+      setSyncError(t('err.missingUrlOrToken'))
       setManagedCalendars([])
       return
     }
@@ -1015,7 +1178,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectionKey, connectionEpoch])
+  }, [connectionKey, connectionEpoch, oauthStatus])
 
   // Immediate auto-save of configuration changes directly to Home Assistant
   useEffect(() => {
@@ -2211,7 +2374,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     config,
     connection,
     isHAPanel,
+    isSameOriginPwa,
     isAndroidApp,
+    oauthStatus,
+    oauthError,
+    startOAuthLogin,
+    logoutOAuth,
     haPanelNarrow,
     theme,
     languagePreference,

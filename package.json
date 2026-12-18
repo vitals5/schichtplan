@@ -1,12 +1,12 @@
 {
-  "name": "schichtplan-pwa",
+  "name": "schichtplan",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.10.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:ha": "VITE_BASE_PATH=./ VITE_DISABLE_PWA=1 VITE_OUT_DIR=custom_components/schichtplan/frontend/dist vite build",
+    "build:ha": "VITE_BASE_PATH=./ VITE_OUT_DIR=custom_components/schichtplan/frontend/dist vite build",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "lint": "oxlint",

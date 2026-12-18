@@ -28,13 +28,14 @@ export default defineConfig({
       ? [
           VitePWA({
             registerType: 'autoUpdate',
+            injectRegister: false,
             includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
             manifest: {
-              name: 'SchichtPlan — Haushalt & Home Assistant',
+              id: './',
+              name: 'SchichtPlan',
               short_name: 'SchichtPlan',
               description:
-                'Lokal-first Schichtplan- und Abwesenheits-PWA für Mehrpersonen-Haushalte mit Home Assistant Backend',
-              lang: 'de',
+                'Shift, vacation, and presence planner for multi-person households with Home Assistant.',
               start_url: './',
               scope: './',
               display: 'standalone',

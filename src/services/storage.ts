@@ -224,7 +224,7 @@ export function loadStoredConnection(): HAConnectionConfig {
 }
 
 export function saveStoredConnection(conn: HAConnectionConfig): void {
-  if (conn.mode === 'ha_panel') return
+  if (conn.mode === 'ha_panel' || conn.mode === 'ha_oauth') return
   safeStorage()?.setItem(CONNECTION_KEY, JSON.stringify(conn))
 }
 

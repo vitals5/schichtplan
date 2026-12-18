@@ -4,17 +4,22 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  LogOut,
   Monitor,
   Moon,
   PlugZap,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sun,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { usePwaInstall } from '../hooks/usePwaInstall'
 import { getLocaleTag } from '../i18n'
 import { isMixedContentBlocked } from '../services/haClient'
 import type {
@@ -28,6 +33,8 @@ export function SettingsView() {
     config,
     connection,
     isHAPanel,
+    isSameOriginPwa,
+    logoutOAuth,
     haLiveSensors,
     syncStatus,
     syncError,
@@ -55,6 +62,7 @@ export function SettingsView() {
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<HAConnectionTestResult | null>(null)
   const [syncingNow, setSyncingNow] = useState(false)
+  const { isStandalone, isIos, canPromptInstall, promptInstall } = usePwaInstall()
 
   useEffect(() => {
     setDraftUrl(connection.baseUrl)
@@ -68,7 +76,8 @@ export function SettingsView() {
   const mixedContentWarning = isMixedContentBlocked(draftUrl)
   const hasConnectionIssue =
     syncStatus === 'error' || Boolean(syncError) || testResult?.ok === false
-  const showCorsHelper = !isHAPanel && (connection.mode !== 'ha' || hasConnectionIssue)
+  const showCorsHelper =
+    !isHAPanel && !isSameOriginPwa && (connection.mode !== 'ha' || hasConnectionIssue)
 
   const handleSaveAndConnect = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -138,11 +147,15 @@ export function SettingsView() {
           <div>
             <h1 className="text-lg font-bold">{t('settings.haConnectionTitle')}</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              {isHAPanel ? t('settings.panelSubtitle') : t('settings.standaloneSubtitle')}
+              {isHAPanel
+                ? t('settings.panelSubtitle')
+                : connection.mode === 'ha_oauth'
+                  ? t('pwa.connectedDesc')
+                  : t('settings.standaloneSubtitle')}
             </p>
           </div>
 
-          {!isHAPanel && (
+          {!isHAPanel && !isSameOriginPwa && (
             <div className="inline-flex rounded-xl bg-[#F7F7F5] p-1 dark:bg-[#111214]">
               <button
                 type="button"
@@ -177,44 +190,150 @@ export function SettingsView() {
         </div>
 
         {isHAPanel ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <div className="space-y-1">
-                <p className="font-bold">{t('settings.panelConnectedTitle')}</p>
-                <p className="opacity-90">{t('settings.panelConnectedDesc')}</p>
-                <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
-                  {discoveredCalendars.length > 0 && (
-                    <span>
-                      {t('settings.detectedSummary', {
-                        calendars: discoveredCalendars.length,
-                        persons: discoveredPersons.length,
-                      })}
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div className="space-y-1">
+                  <p className="font-bold">{t('settings.panelConnectedTitle')}</p>
+                  <p className="opacity-90">{t('settings.panelConnectedDesc')}</p>
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
+                    {discoveredCalendars.length > 0 && (
+                      <span>
+                        {t('settings.detectedSummary', {
+                          calendars: discoveredCalendars.length,
+                          persons: discoveredPersons.length,
+                        })}
+                      </span>
+                    )}
+                    {effectiveSyncTime && (
+                      <span>
+                        {t('settings.lastSync', {
+                          time: new Date(effectiveSyncTime).toLocaleString(locale),
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={syncingNow || syncStatus === 'syncing'}
+                onClick={() => void handleUnifiedSync()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${
+                    syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>{t('layout.syncNow')}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/70 p-3.5 text-xs text-[#18181B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]">
+              <div className="flex items-start gap-2.5">
+                <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+                <div className="space-y-1">
+                  <p className="font-bold">{t('pwa.panelCardTitle')}</p>
+                  <p className="text-[#52525B] dark:text-[#A1A1AA]">{t('pwa.panelCardDesc')}</p>
+                </div>
+              </div>
+              <a
+                href="/schichtplan-app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>{t('pwa.openStandaloneBtn')}</span>
+              </a>
+            </div>
+          </div>
+        ) : isSameOriginPwa && connection.mode === 'ha_oauth' ? (
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div className="space-y-1">
+                  <p className="font-bold">{t('pwa.connectedTitle')}</p>
+                  <p className="opacity-90">{t('pwa.connectedDesc')}</p>
+                  <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] opacity-85">
+                    {discoveredCalendars.length > 0 && (
+                      <span>
+                        {t('settings.detectedSummary', {
+                          calendars: discoveredCalendars.length,
+                          persons: discoveredPersons.length,
+                        })}
+                      </span>
+                    )}
+                    {effectiveSyncTime && (
+                      <span>
+                        {t('settings.lastSync', {
+                          time: new Date(effectiveSyncTime).toLocaleString(locale),
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncingNow || syncStatus === 'syncing'}
+                  onClick={() => void handleUnifiedSync()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>{t('layout.syncNow')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void logoutOAuth()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-[#191B1F] dark:text-rose-300 dark:hover:bg-rose-950/40"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{t('pwa.signOut')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/70 p-3.5 text-xs text-[#18181B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]">
+              <div className="flex items-start gap-2.5">
+                <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
+                <div className="space-y-1">
+                  <p className="font-bold">{t('pwa.installTitle')}</p>
+                  {isStandalone ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{t('pwa.runningStandalone')}</span>
                     </span>
-                  )}
-                  {effectiveSyncTime && (
-                    <span>
-                      {t('settings.lastSync', {
-                        time: new Date(effectiveSyncTime).toLocaleString(locale),
-                      })}
-                    </span>
+                  ) : canPromptInstall ? (
+                    <p className="text-[#52525B] dark:text-[#A1A1AA]">
+                      {t('pwa.installDescWindows')}
+                    </p>
+                  ) : (
+                    <p className="text-[#52525B] dark:text-[#A1A1AA]">
+                      {isIos ? t('pwa.installIosHint') : t('pwa.installGenericHint')}
+                    </p>
                   )}
                 </div>
               </div>
+              {!isStandalone && canPromptInstall && (
+                <button
+                  type="button"
+                  onClick={() => void promptInstall()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t('pwa.installBtn')}</span>
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              disabled={syncingNow || syncStatus === 'syncing'}
-              onClick={() => void handleUnifiedSync()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-[#191B1F] dark:text-emerald-200"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${
-                  syncingNow || syncStatus === 'syncing' ? 'animate-spin' : ''
-                }`}
-              />
-              <span>{t('layout.syncNow')}</span>
-            </button>
           </div>
         ) : (
           <div className="mt-4 space-y-4">
@@ -542,7 +661,11 @@ export function SettingsView() {
           </code>
         </span>
         <span className="font-mono text-[11px]">
-          {isHAPanel ? t('settings.runtimePanel') : t('settings.runtimeStandalone')}
+          {isHAPanel
+            ? t('settings.runtimePanel')
+            : isSameOriginPwa
+              ? t('layout.haAppBadge')
+              : t('settings.runtimeStandalone')}
         </span>
       </div>
     </div>

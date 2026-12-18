@@ -96,7 +96,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
         <CheckCircle2 className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">
-          {isHAPanel ? t('layout.haIntegrationBadge') : t('layout.haSyncedBadge')}
+          {isHAPanel
+            ? t('layout.haIntegrationBadge')
+            : connection.mode === 'ha_oauth'
+              ? t('layout.haAppBadge')
+              : t('layout.haSyncedBadge')}
         </span>
       </span>
     )
