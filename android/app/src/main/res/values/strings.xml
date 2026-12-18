@@ -9,6 +9,8 @@
     <!-- Settings / Setup -->
     <string name="settings_title">Einstellungen</string>
     <string name="settings_setup_title">SchichtPlan einrichten</string>
+    <string name="settings_connection_error_title">Verbindungsproblem</string>
+    <string name="settings_connection_error_retry">Erneut versuchen</string>
     <string name="settings_nav_back_desc">Zurück</string>
     <string name="settings_companion_detected_title">Home Assistant Companion App erkannt</string>
     <string name="settings_companion_detected_desc">Paket %1$s ist installiert. Deep-Link-Start ohne doppelten Login ist verfügbar.</string>
@@ -32,6 +34,7 @@
     <string name="settings_server_name_helper">Nur nötig, wenn in der Companion App mehrere HA-Server eingerichtet sind (z. B. Zuhause oder default).</string>
 
     <string name="settings_save_and_open">Speichern &amp; öffnen</string>
+    <string name="settings_save_and_connect">Speichern &amp; verbinden</string>
     <string name="settings_save_only">Einstellungen speichern</string>
 
     <string name="settings_section_session">Sitzung &amp; Datenschutz</string>
@@ -62,9 +65,14 @@
     <!-- WebView & Error Overlay -->
     <string name="error_retry">Erneut versuchen</string>
     <string name="error_open_settings">Einstellungen</string>
+    <string name="error_open_connection_panel">Verbindungspanel öffnen</string>
     <string name="error_open_companion">In Companion App öffnen</string>
     <string name="error_target_url">Ziel-URL: %1$s</string>
     <string name="error_code_label">Code: %1$s</string>
+    <string name="error_companion_unavailable_title">Companion App nicht startbar</string>
+    <string name="error_companion_unavailable_msg">Die Home Assistant Companion App konnte nicht gestartet werden. Bitte prüfe die App oder hinterlege eine HTTPS-URL für den WebView-Fallback.</string>
+    <string name="error_config_incomplete_title">Verbindung unvollständig</string>
+    <string name="error_config_incomplete_msg">Der zuletzt genutzte Verbindungsweg ist nicht mehr verfügbar. Bitte wähle die Companion App oder gib eine gültige HTTPS-URL ein.</string>
 
     <!-- Runtime messages -->
     <string name="msg_insecure_blocked">Unsichere Verbindung (HTTP oder lokaler Zugriff) wurde aus Sicherheitsgründen blockiert.</string>

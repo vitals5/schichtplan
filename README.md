@@ -93,7 +93,7 @@ actions:
 
 ## Android-App (APK für das Home-Assistant-Subpanel)
 
-Für Android-Geräte (**Android 8.0+ / API 26+**) steht unter [**GitHub Releases**](https://github.com/vitals5/schichtplan-pwa/releases/latest) eine signierte, schlanke APK (`schichtplan-v1.8.0.apk`) bereit, die das integrierte Home-Assistant-Subpanel (`/schichtplan`) direkt als eigenständige App öffnet. Voraussetzung ist ein per **HTTPS** erreichbarer Home-Assistant-Server (z. B. Nabu Casa, Reverse Proxy oder Cloudflare Tunnel).
+Für Android-Geräte (**Android 8.0+ / API 26+**) steht unter [**GitHub Releases**](https://github.com/vitals5/schichtplan-pwa/releases/latest) eine signierte, schlanke APK (`schichtplan-v1.8.1.apk`) bereit, die das integrierte Home-Assistant-Subpanel (`/schichtplan`) direkt als eigenständige App öffnet. Das Verbindungspanel erscheint nur beim ersten Start oder bei Verbindungsproblemen – danach merkt sich die App den zuletzt erfolgreichen Verbindungsweg und startet direkt durch. Voraussetzung ist ein per **HTTPS** erreichbarer Home-Assistant-Server (z. B. Nabu Casa, Reverse Proxy oder Cloudflare Tunnel).
 
 ### 2-stufiges Startkonzept
 - **Modus A (Standard – Companion-App-Bridge):** Ist die offizielle Home Assistant Companion App (`io.homeassistant.companion.android`) installiert, startet die APK das Subpanel per Deep Link (`homeassistant://navigate/schichtplan`) ohne doppelten Login. Fehlt die Companion App, erfolgt automatisch der Wechsel in Modus B.

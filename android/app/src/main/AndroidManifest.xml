@@ -35,6 +35,7 @@
 
         <activity
             android:name=".ui.LauncherActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
             android:theme="@style/Theme.SchichtPlan.Splash">

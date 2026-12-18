@@ -46,6 +46,7 @@ import de.vitals5.schichtplan.R
 import de.vitals5.schichtplan.companion.CompanionAppLauncher
 import de.vitals5.schichtplan.config.AppConfig
 import de.vitals5.schichtplan.config.ConfigRepository
+import de.vitals5.schichtplan.config.LastConnectionRoute
 import de.vitals5.schichtplan.config.LaunchMode
 import de.vitals5.schichtplan.config.UrlValidationResult
 import de.vitals5.schichtplan.databinding.ActivityMainWebviewBinding
@@ -65,6 +66,9 @@ class MainWebViewActivity : AppCompatActivity() {
 
     private var isWebContentAtTop: Boolean = true
     private var mainFrameFailed: Boolean = false
+    private var hasOpenedConnectionPanelForCurrentError: Boolean = false
+    private var lastErrorState: WebErrorUiState? = null
+    private var lastFailingUrl: String = ""
     private var lastLoadedTargetUrl: String = ""
     private var threeFingerMenuTriggered: Boolean = false
 
@@ -81,7 +85,12 @@ class MainWebViewActivity : AppCompatActivity() {
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode == SettingsActivity.RESULT_RETRY) {
+            reloadCurrentOrTargetPage()
+            return@registerForActivityResult
+        }
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
+
         val updated = configRepository.load()
         val previousUrl = currentConfig.buildSubpanelUrl()
         currentConfig = updated
@@ -90,7 +99,8 @@ class MainWebViewActivity : AppCompatActivity() {
             CompanionAppLauncher.isInstalled(this) &&
             CompanionAppLauncher.launchSubpanel(this, updated.panelPath, updated.companionServerName)
         ) {
-            finish()
+            configRepository.recordLastSuccessfulRoute(LastConnectionRoute.COMPANION)
+            finishAndRemoveTask()
             return@registerForActivityResult
         }
 
@@ -100,7 +110,7 @@ class MainWebViewActivity : AppCompatActivity() {
         }
 
         val nextTargetUrl = updated.buildSubpanelUrl()
-        if (nextTargetUrl != previousUrl || nextTargetUrl != lastLoadedTargetUrl) {
+        if (mainFrameFailed || nextTargetUrl != previousUrl || nextTargetUrl != lastLoadedTargetUrl) {
             loadConfiguredSubpanel()
         }
     }
@@ -333,7 +343,12 @@ class MainWebViewActivity : AppCompatActivity() {
                 CookieManager.getInstance().flush()
 
                 if (!mainFrameFailed) {
+                    lastErrorState = null
+                    lastFailingUrl = ""
                     binding.errorOverlay.visibility = View.GONE
+                    if (!url.isNullOrBlank() && NavigationPolicy.isSameOrigin(url, currentConfig.haBaseUrl)) {
+                        configRepository.recordLastSuccessfulRoute(LastConnectionRoute.WEBVIEW)
+                    }
                 }
                 if (!url.isNullOrBlank() && NavigationPolicy.isSameOrigin(url, currentConfig.haBaseUrl)) {
                     view?.evaluateJavascript(ScrollStateBridge.SCROLL_MONITOR_JS, null)
@@ -538,14 +553,15 @@ class MainWebViewActivity : AppCompatActivity() {
             reloadCurrentOrTargetPage()
         }
         binding.errorSettingsButton.setOnClickListener {
-            openSettings(isFirstRun = false)
+            val activeError = lastErrorState
+            if (activeError != null) {
+                openConnectionPanelForError(activeError, lastFailingUrl)
+            } else {
+                openSettings(isFirstRun = false)
+            }
         }
         binding.errorCompanionButton.setOnClickListener {
-            CompanionAppLauncher.launchSubpanel(
-                context = this,
-                panelPath = currentConfig.panelPath,
-                serverName = currentConfig.companionServerName,
-            )
+            launchAndRememberCompanion()
         }
     }
 
@@ -560,6 +576,9 @@ class MainWebViewActivity : AppCompatActivity() {
         val targetUrl = currentConfig.buildSubpanelUrl()
         lastLoadedTargetUrl = targetUrl
         mainFrameFailed = false
+        hasOpenedConnectionPanelForCurrentError = false
+        lastErrorState = null
+        lastFailingUrl = ""
         isWebContentAtTop = true
         binding.errorOverlay.visibility = View.GONE
         binding.progressBar.visibility = View.VISIBLE
@@ -568,6 +587,9 @@ class MainWebViewActivity : AppCompatActivity() {
 
     private fun reloadCurrentOrTargetPage() {
         mainFrameFailed = false
+        hasOpenedConnectionPanelForCurrentError = false
+        lastErrorState = null
+        lastFailingUrl = ""
         binding.errorOverlay.visibility = View.GONE
         binding.progressBar.visibility = View.VISIBLE
         val currentUrl = webView.url
@@ -588,6 +610,8 @@ class MainWebViewActivity : AppCompatActivity() {
 
     private fun showErrorState(errorState: WebErrorUiState, failingUrl: String) {
         mainFrameFailed = true
+        lastErrorState = errorState
+        lastFailingUrl = failingUrl
         binding.progressBar.visibility = View.GONE
         binding.swipeRefresh.isRefreshing = false
         binding.errorTitle.text = errorState.title
@@ -597,6 +621,48 @@ class MainWebViewActivity : AppCompatActivity() {
         binding.errorCompanionButton.visibility =
             if (CompanionAppLauncher.isInstalled(this)) View.VISIBLE else View.GONE
         binding.errorOverlay.visibility = View.VISIBLE
+
+        if (!hasOpenedConnectionPanelForCurrentError && !isFinishing && !isDestroyed) {
+            hasOpenedConnectionPanelForCurrentError = true
+            openConnectionPanelForError(errorState, failingUrl)
+        }
+    }
+
+    private fun openConnectionPanelForError(errorState: WebErrorUiState, failingUrl: String) {
+        val detailParts = buildString {
+            if (failingUrl.isNotBlank()) {
+                append(getString(R.string.error_target_url, failingUrl))
+                append('\n')
+            }
+            append(getString(R.string.error_code_label, errorState.detailCode))
+        }
+        settingsLauncher.launch(
+            SettingsActivity.createConnectionErrorIntent(
+                context = this,
+                title = errorState.title,
+                message = errorState.message,
+                detail = detailParts,
+                allowRetry = true,
+            ),
+        )
+    }
+
+    private fun launchAndRememberCompanion() {
+        val launched = CompanionAppLauncher.launchSubpanel(
+            context = this,
+            panelPath = currentConfig.panelPath,
+            serverName = currentConfig.companionServerName,
+        )
+        if (launched) {
+            configRepository.save(
+                config = currentConfig.copy(launchMode = LaunchMode.COMPANION_WITH_FALLBACK),
+                lastRoute = LastConnectionRoute.COMPANION,
+            )
+            finishAndRemoveTask()
+        } else {
+            Snackbar.make(binding.root, R.string.msg_companion_launch_failed, Snackbar.LENGTH_SHORT)
+                .show()
+        }
     }
 
     private fun showQuickMenu() {
@@ -619,15 +685,7 @@ class MainWebViewActivity : AppCompatActivity() {
             if (companionInstalled) View.VISIBLE else View.GONE
         sheetBinding.quickActionCompanion.setOnClickListener {
             dialog.dismiss()
-            val launched = CompanionAppLauncher.launchSubpanel(
-                context = this,
-                panelPath = currentConfig.panelPath,
-                serverName = currentConfig.companionServerName,
-            )
-            if (!launched) {
-                Snackbar.make(binding.root, R.string.msg_companion_launch_failed, Snackbar.LENGTH_SHORT)
-                    .show()
-            }
+            launchAndRememberCompanion()
         }
 
         sheetBinding.quickActionSettings.setOnClickListener {

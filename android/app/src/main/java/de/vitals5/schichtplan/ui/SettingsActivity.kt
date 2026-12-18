@@ -20,6 +20,7 @@ import de.vitals5.schichtplan.R
 import de.vitals5.schichtplan.companion.CompanionAppLauncher
 import de.vitals5.schichtplan.config.AppConfig
 import de.vitals5.schichtplan.config.ConfigRepository
+import de.vitals5.schichtplan.config.LastConnectionRoute
 import de.vitals5.schichtplan.config.LaunchMode
 import de.vitals5.schichtplan.config.UrlValidationError
 import de.vitals5.schichtplan.config.UrlValidationResult
@@ -31,6 +32,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var configRepository: ConfigRepository
     private var isFirstRun: Boolean = false
+    private var hasConnectionError: Boolean = false
     private var installedCompanionPackage: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
         installedCompanionPackage = CompanionAppLauncher.findInstalledPackage(this)
 
         setupToolbar()
+        bindConnectionErrorBanner()
         bindCompanionStatusCard()
         populateForm()
         setupListeners()
@@ -56,9 +59,11 @@ class SettingsActivity : AppCompatActivity() {
         val initialToolbarTop = binding.toolbar.paddingTop
         val initialToolbarLeft = binding.toolbar.paddingLeft
         val initialToolbarRight = binding.toolbar.paddingRight
-        val initialScrollBottom = binding.settingsScrollView.paddingBottom
         val initialScrollLeft = binding.settingsScrollView.paddingLeft
         val initialScrollRight = binding.settingsScrollView.paddingRight
+        val initialBottomBarLeft = binding.bottomActionBar.paddingLeft
+        val initialBottomBarRight = binding.bottomActionBar.paddingRight
+        val initialBottomBarBottom = binding.bottomActionBar.paddingBottom
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.settingsRoot) { _, windowInsets ->
             val sysBars = windowInsets.getInsets(
@@ -73,22 +78,82 @@ class SettingsActivity : AppCompatActivity() {
             binding.settingsScrollView.updatePadding(
                 left = initialScrollLeft + sysBars.left,
                 right = initialScrollRight + sysBars.right,
-                bottom = initialScrollBottom + max(sysBars.bottom, ime.bottom),
+            )
+            binding.bottomActionBar.updatePadding(
+                left = initialBottomBarLeft + sysBars.left,
+                right = initialBottomBarRight + sysBars.right,
+                bottom = initialBottomBarBottom + max(sysBars.bottom, ime.bottom),
             )
             windowInsets
         }
     }
 
     private fun setupToolbar() {
-        if (isFirstRun) {
-            binding.toolbar.title = getString(R.string.settings_setup_title)
-            binding.sessionCard.visibility = View.GONE
-        } else {
-            binding.toolbar.title = getString(R.string.settings_title)
+        val errorTitle = intent.getStringExtra(EXTRA_ERROR_TITLE)?.trim().orEmpty()
+        hasConnectionError = errorTitle.isNotEmpty()
+
+        binding.toolbar.title = when {
+            hasConnectionError -> getString(R.string.settings_connection_error_title)
+            isFirstRun -> getString(R.string.settings_setup_title)
+            else -> getString(R.string.settings_title)
+        }
+
+        if (!isFirstRun && callingActivity != null) {
             binding.toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
             binding.toolbar.setNavigationContentDescription(R.string.settings_nav_back_desc)
             binding.toolbar.setNavigationOnClickListener { finish() }
-            binding.sessionCard.visibility = View.VISIBLE
+        }
+
+        binding.sessionCard.visibility = if (isFirstRun) View.GONE else View.VISIBLE
+        binding.saveAndOpenButton.text = getString(R.string.settings_save_and_connect)
+    }
+
+    private fun bindConnectionErrorBanner() {
+        val errorTitle = intent.getStringExtra(EXTRA_ERROR_TITLE)?.trim().orEmpty()
+        if (errorTitle.isEmpty()) {
+            binding.connectionErrorCard.visibility = View.GONE
+            return
+        }
+
+        val errorMessage = intent.getStringExtra(EXTRA_ERROR_MESSAGE)?.trim().orEmpty()
+        val errorDetail = intent.getStringExtra(EXTRA_ERROR_DETAIL)?.trim().orEmpty()
+        val allowRetry = intent.getBooleanExtra(EXTRA_ALLOW_RETRY, true)
+
+        showInlineConnectionError(
+            title = errorTitle,
+            message = errorMessage,
+            detail = errorDetail,
+            allowRetry = allowRetry,
+        )
+    }
+
+    private fun showInlineConnectionError(
+        title: String,
+        message: String,
+        detail: String?,
+        allowRetry: Boolean,
+    ) {
+        binding.connectionErrorCard.visibility = View.VISIBLE
+        binding.connectionErrorTitle.text = title
+        binding.connectionErrorMessage.text = message
+        if (!detail.isNullOrBlank()) {
+            binding.connectionErrorDetail.text = detail
+            binding.connectionErrorDetail.visibility = View.VISIBLE
+        } else {
+            binding.connectionErrorDetail.visibility = View.GONE
+        }
+        binding.connectionErrorRetryButton.visibility = if (allowRetry) View.VISIBLE else View.GONE
+        binding.connectionErrorRetryButton.setOnClickListener {
+            retryFromErrorBanner()
+        }
+    }
+
+    private fun retryFromErrorBanner() {
+        if (callingActivity != null) {
+            setResult(RESULT_RETRY)
+            finish()
+        } else {
+            saveAndLaunch()
         }
     }
 
@@ -204,9 +269,9 @@ class SettingsActivity : AppCompatActivity() {
             launchMode = selectedMode,
             companionServerName = serverName,
         )
-        configRepository.save(newConfig)
 
         if (selectedMode == LaunchMode.COMPANION_WITH_FALLBACK && isCompanionInstalled) {
+            configRepository.save(newConfig, lastRoute = LastConnectionRoute.COMPANION)
             val launched = CompanionAppLauncher.launchSubpanel(
                 context = this,
                 panelPath = newConfig.panelPath,
@@ -214,15 +279,36 @@ class SettingsActivity : AppCompatActivity() {
             )
             if (launched) {
                 setResult(RESULT_OK)
-                finishAffinity()
+                finishAndRemoveTask()
                 return
             }
-            if (normalizedUrl.isEmpty()) {
-                Snackbar.make(binding.root, R.string.msg_companion_launch_failed, Snackbar.LENGTH_LONG).show()
+
+            if (normalizedUrl.isNotEmpty()) {
+                configRepository.save(newConfig, lastRoute = LastConnectionRoute.WEBVIEW)
+                if (callingActivity != null) {
+                    setResult(RESULT_OK)
+                    finish()
+                } else {
+                    startActivity(MainWebViewActivity.createIntent(this))
+                    finish()
+                }
                 return
             }
+
+            showInlineConnectionError(
+                title = getString(R.string.error_companion_unavailable_title),
+                message = getString(R.string.error_companion_unavailable_msg),
+                detail = AppConfig.buildCompanionDeepLink(
+                    newConfig.panelPath,
+                    newConfig.companionServerName,
+                ),
+                allowRetry = true,
+            )
+            binding.settingsScrollView.smoothScrollTo(0, 0)
+            return
         }
 
+        configRepository.save(newConfig, lastRoute = LastConnectionRoute.WEBVIEW)
         if (callingActivity != null) {
             setResult(RESULT_OK)
             finish()
@@ -250,11 +336,35 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val RESULT_RETRY = RESULT_FIRST_USER + 1
+
         private const val EXTRA_IS_FIRST_RUN = "extra_is_first_run"
+        private const val EXTRA_ERROR_TITLE = "extra_error_title"
+        private const val EXTRA_ERROR_MESSAGE = "extra_error_message"
+        private const val EXTRA_ERROR_DETAIL = "extra_error_detail"
+        private const val EXTRA_ALLOW_RETRY = "extra_allow_retry"
 
         fun createIntent(context: Context, isFirstRun: Boolean): Intent {
             return Intent(context, SettingsActivity::class.java).apply {
                 putExtra(EXTRA_IS_FIRST_RUN, isFirstRun)
+            }
+        }
+
+        fun createConnectionErrorIntent(
+            context: Context,
+            title: String,
+            message: String,
+            detail: String? = null,
+            allowRetry: Boolean = true,
+        ): Intent {
+            return Intent(context, SettingsActivity::class.java).apply {
+                putExtra(EXTRA_IS_FIRST_RUN, false)
+                putExtra(EXTRA_ERROR_TITLE, title)
+                putExtra(EXTRA_ERROR_MESSAGE, message)
+                if (!detail.isNullOrBlank()) {
+                    putExtra(EXTRA_ERROR_DETAIL, detail)
+                }
+                putExtra(EXTRA_ALLOW_RETRY, allowRetry)
             }
         }
     }

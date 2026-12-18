@@ -1,5 +1,6 @@
 package de.vitals5.schichtplan.config
 
+import android.annotation.SuppressLint
 import android.content.Context
 import de.vitals5.schichtplan.BuildConfig
 
@@ -11,6 +12,10 @@ class ConfigRepository(context: Context) {
     )
 
     fun hasSavedConfig(): Boolean = prefs.getBoolean(KEY_SETUP_COMPLETED, false)
+
+    fun loadLastSuccessfulRoute(): LastConnectionRoute {
+        return LastConnectionRoute.fromString(prefs.getString(KEY_LAST_CONNECTION_ROUTE, null))
+    }
 
     fun load(): AppConfig {
         val defaultBaseUrl = AppConfig.normalizeBaseUrl(BuildConfig.DEFAULT_HA_BASE_URL)
@@ -39,7 +44,9 @@ class ConfigRepository(context: Context) {
         )
     }
 
-    fun save(config: AppConfig) {
+    // Synchronous commit ensures saved route survives immediate task handoff / finishAndRemoveTask().
+    @SuppressLint("ApplySharedPref")
+    fun save(config: AppConfig, lastRoute: LastConnectionRoute? = null) {
         val normalizedUrl = if (config.haBaseUrl.isBlank()) {
             ""
         } else {
@@ -50,26 +57,35 @@ class ConfigRepository(context: Context) {
         }
         val normalizedPath = AppConfig.normalizePanelPath(config.panelPath)
 
-        prefs.edit()
-            .putString(KEY_HA_BASE_URL, normalizedUrl)
-            .putString(KEY_PANEL_PATH, normalizedPath)
-            .putString(KEY_LAUNCH_MODE, config.launchMode.name)
-            .putString(KEY_COMPANION_SERVER_NAME, config.companionServerName.trim())
-            .putBoolean(KEY_SETUP_COMPLETED, true)
-            .apply()
+        prefs.edit().apply {
+            putString(KEY_HA_BASE_URL, normalizedUrl)
+            putString(KEY_PANEL_PATH, normalizedPath)
+            putString(KEY_LAUNCH_MODE, config.launchMode.name)
+            putString(KEY_COMPANION_SERVER_NAME, config.companionServerName.trim())
+            putBoolean(KEY_SETUP_COMPLETED, true)
+            if (lastRoute != null) {
+                putString(KEY_LAST_CONNECTION_ROUTE, lastRoute.name)
+            }
+        }.commit()
     }
 
-    fun needsInitialSetup(isCompanionInstalled: Boolean): Boolean {
-        if (!hasSavedConfig()) {
-            val defaultValid = AppConfig.validateHttpsBaseUrl(BuildConfig.DEFAULT_HA_BASE_URL)
-            return defaultValid !is UrlValidationResult.Valid
-        }
+    // Synchronous commit ensures last working route is persisted before launching external app.
+    @SuppressLint("ApplySharedPref")
+    fun recordLastSuccessfulRoute(route: LastConnectionRoute) {
+        if (loadLastSuccessfulRoute() == route) return
+        prefs.edit()
+            .putString(KEY_LAST_CONNECTION_ROUTE, route.name)
+            .commit()
+    }
 
-        val current = load()
-        if (current.launchMode == LaunchMode.COMPANION_WITH_FALLBACK && isCompanionInstalled) {
-            return false
-        }
-        return AppConfig.validateHttpsBaseUrl(current.haBaseUrl) !is UrlValidationResult.Valid
+    fun resolveStartupRoute(isCompanionInstalled: Boolean): StartupRoute {
+        return LaunchDecisionResolver.resolve(
+            hasSavedConfig = hasSavedConfig(),
+            defaultHaBaseUrl = BuildConfig.DEFAULT_HA_BASE_URL,
+            config = load(),
+            lastRoute = loadLastSuccessfulRoute(),
+            isCompanionInstalled = isCompanionInstalled,
+        )
     }
 
     fun hasShownQuickMenuHint(): Boolean = prefs.getBoolean(KEY_QUICK_MENU_HINT_SHOWN, false)
@@ -84,6 +100,7 @@ class ConfigRepository(context: Context) {
         private const val KEY_PANEL_PATH = "panel_path"
         private const val KEY_LAUNCH_MODE = "launch_mode"
         private const val KEY_COMPANION_SERVER_NAME = "companion_server_name"
+        private const val KEY_LAST_CONNECTION_ROUTE = "last_connection_route"
         private const val KEY_SETUP_COMPLETED = "setup_completed"
         private const val KEY_QUICK_MENU_HINT_SHOWN = "quick_menu_hint_shown"
     }
