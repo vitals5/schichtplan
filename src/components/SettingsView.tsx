@@ -465,6 +465,21 @@ export function SettingsView() {
           </div>
         </div>
       </section>
+
+      <div
+        data-testid="app-version-info"
+        className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#71717A] dark:text-[#A1A1AA]"
+      >
+        <span>
+          SchichtPlan{' '}
+          <code className="font-mono font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+            v{__APP_VERSION__}
+          </code>
+        </span>
+        <span className="font-mono text-[11px]">
+          {isHAPanel ? 'Home Assistant Sidebar-Panel' : 'Standalone PWA'}
+        </span>
+      </div>
     </div>
   )
 }

@@ -325,6 +325,11 @@ class SchichtPlanPackagingTests(unittest.TestCase):
         self.assertTrue(manifest["single_config_entry"])
         self.assertIn("panel_custom", manifest["dependencies"])
 
+        package_json = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        const_mod = sys.modules["custom_components.schichtplan.const"]
+        self.assertEqual(package_json["version"], manifest["version"])
+        self.assertEqual(manifest["version"], const_mod.VERSION)
+
         de_raw = (COMP_DIR / "translations" / "de.json").read_text(encoding="utf-8")
         en_raw = (COMP_DIR / "translations" / "en.json").read_text(encoding="utf-8")
         de = json.loads(de_raw)
