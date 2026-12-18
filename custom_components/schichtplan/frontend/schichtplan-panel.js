@@ -368,7 +368,7 @@ class SchichtPlanPanel extends HTMLElement {
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.11.0";
+    const version = cfg.version || "1.11.1";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {

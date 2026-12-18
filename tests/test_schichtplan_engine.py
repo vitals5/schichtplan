@@ -883,6 +883,323 @@ class SchichtPlanCalendarModelTests(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_oauth_token_view_register_skips_ha_cors(self) -> None:
+        aiohttp_mod = types.ModuleType("aiohttp")
+        aiohttp_web = types.ModuleType("aiohttp.web")
+        aiohttp_web.Response = object
+        aiohttp_web.HTTPException = Exception
+        aiohttp_web.Request = object
+        aiohttp_web.StreamResponse = object
+        aiohttp_web.HTTPFound = Exception
+        aiohttp_mod.web = aiohttp_web
+
+        ha_mod = types.ModuleType("homeassistant")
+        ha_components = types.ModuleType("homeassistant.components")
+        ha_frontend = types.ModuleType("homeassistant.components.frontend")
+        ha_panel_custom = types.ModuleType("homeassistant.components.panel_custom")
+        ha_http = types.ModuleType("homeassistant.components.http")
+        ha_helpers = types.ModuleType("homeassistant.helpers")
+        ha_helpers_http = types.ModuleType("homeassistant.helpers.http")
+        ha_core = types.ModuleType("homeassistant.core")
+
+        class _FakeView:
+            cors_allowed = False
+            extra_urls: list[str] = []
+
+            def register(self, hass, app, router):  # pragma: no cover - must be overridden
+                raise AssertionError("Base HomeAssistantView.register must not be called")
+
+        class _FakeStaticPathConfig:
+            def __init__(self, url_path: str, path: str, cache_headers: bool = True) -> None:
+                self.url_path = url_path
+                self.path = path
+                self.cache_headers = cache_headers
+
+        wrapped_calls: list[str] = []
+
+        def _fake_request_handler_factory(hass, view, handler):
+            wrapped_calls.append(getattr(handler, "__name__", "unknown"))
+            return handler
+
+        ha_http.HomeAssistantView = _FakeView
+        ha_http.StaticPathConfig = _FakeStaticPathConfig
+        ha_helpers_http.request_handler_factory = _fake_request_handler_factory
+        ha_core.HomeAssistant = object
+
+        mod_names = (
+            "aiohttp",
+            "aiohttp.web",
+            "homeassistant",
+            "homeassistant.components",
+            "homeassistant.components.frontend",
+            "homeassistant.components.panel_custom",
+            "homeassistant.components.http",
+            "homeassistant.helpers",
+            "homeassistant.helpers.http",
+            "homeassistant.core",
+            "custom_components.schichtplan.panel",
+        )
+        saved_modules = {name: sys.modules.get(name) for name in mod_names}
+        try:
+            sys.modules["aiohttp"] = aiohttp_mod
+            sys.modules["aiohttp.web"] = aiohttp_web
+            sys.modules["homeassistant"] = ha_mod
+            sys.modules["homeassistant.components"] = ha_components
+            sys.modules["homeassistant.components.frontend"] = ha_frontend
+            sys.modules["homeassistant.components.panel_custom"] = ha_panel_custom
+            sys.modules["homeassistant.components.http"] = ha_http
+            sys.modules["homeassistant.helpers"] = ha_helpers
+            sys.modules["homeassistant.helpers.http"] = ha_helpers_http
+            sys.modules["homeassistant.core"] = ha_core
+
+            panel_spec = importlib.util.spec_from_file_location(
+                "custom_components.schichtplan.panel", COMP_DIR / "panel.py"
+            )
+            assert panel_spec and panel_spec.loader
+            panel_mod = importlib.util.module_from_spec(panel_spec)
+            sys.modules["custom_components.schichtplan.panel"] = panel_mod
+            panel_spec.loader.exec_module(panel_mod)
+
+            registered_routes: list[tuple[str, str]] = []
+
+            class _FakeRouter:
+                def add_route(self, method: str, url: str, handler):
+                    registered_routes.append((method.upper(), url))
+                    return {"method": method.upper(), "url": url, "handler": handler}
+
+            def _trap_cors(_route):
+                raise ValueError("PlainResource /schichtplan-app/oauth/token already has OPTIONS handler")
+
+            fake_app = {
+                "allow_all_cors": _trap_cors,
+                "allow_configured_cors": _trap_cors,
+            }
+            routes = panel_mod.SchichtPlanOAuthTokenView().register(
+                object(), fake_app, _FakeRouter()
+            )
+            self.assertEqual(len(routes), 2)
+            self.assertEqual(
+                registered_routes,
+                [
+                    ("POST", "/schichtplan-app/oauth/token"),
+                    ("OPTIONS", "/schichtplan-app/oauth/token"),
+                ],
+            )
+            self.assertEqual(wrapped_calls, ["post", "options"])
+        finally:
+            for name, prev in saved_modules.items():
+                if prev is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = prev
+
+    def test_store_calendar_removal_and_self_healing(self) -> None:
+        import asyncio
+        from types import SimpleNamespace
+
+        ha_mod = types.ModuleType("homeassistant")
+        ha_config_entries = types.ModuleType("homeassistant.config_entries")
+        ha_core = types.ModuleType("homeassistant.core")
+        ha_helpers = types.ModuleType("homeassistant.helpers")
+        ha_helpers_storage = types.ModuleType("homeassistant.helpers.storage")
+        ha_helpers_er = types.ModuleType("homeassistant.helpers.entity_registry")
+
+        store_backing: dict[str, object] = {}
+
+        class _FakeStore:
+            def __init__(self, _hass, _version: int, key: str) -> None:
+                self._key = key
+
+            async def async_load(self):
+                return store_backing.get(self._key)
+
+            async def async_save(self, data) -> None:
+                import copy
+
+                store_backing[self._key] = copy.deepcopy(data)
+
+        class _FakeEntityRegistry:
+            def async_get(self, _entity_id: str):
+                return None
+
+        ha_config_entries.ConfigEntry = object
+        ha_core.HomeAssistant = object
+        ha_helpers_storage.Store = _FakeStore
+        ha_helpers_er.async_get = lambda _hass: _FakeEntityRegistry()
+
+        mod_names = (
+            "homeassistant",
+            "homeassistant.config_entries",
+            "homeassistant.core",
+            "homeassistant.helpers",
+            "homeassistant.helpers.storage",
+            "homeassistant.helpers.entity_registry",
+            "custom_components.schichtplan.storage",
+        )
+        saved_modules = {name: sys.modules.get(name) for name in mod_names}
+        try:
+            sys.modules["homeassistant"] = ha_mod
+            sys.modules["homeassistant.config_entries"] = ha_config_entries
+            sys.modules["homeassistant.core"] = ha_core
+            sys.modules["homeassistant.helpers"] = ha_helpers
+            sys.modules["homeassistant.helpers.storage"] = ha_helpers_storage
+            sys.modules["homeassistant.helpers.entity_registry"] = ha_helpers_er
+
+            storage_spec = importlib.util.spec_from_file_location(
+                "custom_components.schichtplan.storage", COMP_DIR / "storage.py"
+            )
+            assert storage_spec and storage_spec.loader
+            storage_mod = importlib.util.module_from_spec(storage_spec)
+            sys.modules["custom_components.schichtplan.storage"] = storage_mod
+            storage_spec.loader.exec_module(storage_mod)
+
+            states_map = {
+                "calendar.viktoria": SimpleNamespace(name="Viktoria"),
+                "calendar.nicole": SimpleNamespace(name="Nicole"),
+                "calendar.ui_extra": SimpleNamespace(name="UI Extra"),
+                "person.viktoria": SimpleNamespace(name="Viktoria Steckler"),
+                "person.nicole": SimpleNamespace(name="Nicole"),
+            }
+
+            class _FakeStates:
+                def get(self, entity_id: str):
+                    return states_map.get(entity_id)
+
+            class _FakeConfigEntries:
+                def async_update_entry(self, entry, *, data=None, options=None):
+                    changed = False
+                    if data is not None and dict(data) != dict(entry.data):
+                        entry.data = dict(data)
+                        changed = True
+                    if options is not None and dict(options) != dict(entry.options):
+                        entry.options = dict(options)
+                        changed = True
+                    return changed
+
+            hass = SimpleNamespace(
+                states=_FakeStates(),
+                config=SimpleNamespace(time_zone="Europe/Berlin"),
+                config_entries=_FakeConfigEntries(),
+            )
+            entry = SimpleNamespace(
+                data={
+                    "calendars": ["calendar.viktoria", "calendar.nicole", "calendar.schichtplan"],
+                    "persons": ["person.viktoria", "person.nicole"],
+                },
+                options={
+                    "calendars": ["calendar.viktoria", "calendar.nicole"],
+                    "persons": ["person.viktoria"],
+                },
+                runtime_data=SimpleNamespace(skip_reload_count=0),
+            )
+
+            store_backing["schichtplan.config"] = {
+                "timeZone": "Europe/Berlin",
+                "profiles": [{"id": "early", "name": "Früh"}],
+                "persons": [
+                    {
+                        "id": "viktoria",
+                        "name": "Viktoria Custom",
+                        "initials": "VK",
+                        "color": "#112233",
+                        "calendarEntityId": "calendar.viktoria",
+                        "personEntityId": "person.viktoria",
+                        "workConfig": {"targetHoursPerWeek": 32, "hourlyWage": 24.5},
+                    },
+                    {
+                        "id": "nicole",
+                        "name": "Nicole",
+                        "initials": "NI",
+                        "color": "#445566",
+                        "calendarEntityId": "calendar.nicole",
+                        "personEntityId": "person.nicole",
+                    },
+                    {
+                        "id": "schichtplan",
+                        "name": "Schichtplan",
+                        "initials": "SP",
+                        "color": "#778899",
+                        "calendarEntityId": "calendar.schichtplan",
+                    },
+                    {
+                        "id": "ui_extra",
+                        "name": "UI Extra",
+                        "initials": "UE",
+                        "color": "#059669",
+                        "calendarEntityId": "calendar.ui_extra",
+                    },
+                ],
+                "configSyncEntityId": "calendar.schichtplan",
+            }
+
+            async def _run() -> None:
+                store = storage_mod.SchichtPlanStore(hass)
+                await store.async_load(entry)
+
+                # 1. async_sync_from_entry prunes ghost calendar.schichtplan, keeps real calendar.ui_extra
+                synced = await store.async_sync_from_entry(entry, managed_calendar_ids=set())
+                synced_cals = [p["calendarEntityId"] for p in synced["persons"]]
+                self.assertNotIn("calendar.schichtplan", synced_cals)
+                self.assertIn("calendar.viktoria", synced_cals)
+                self.assertIn("calendar.nicole", synced_cals)
+                self.assertIn("calendar.ui_extra", synced_cals)
+                self.assertEqual(synced["configSyncEntityId"], "calendar.viktoria")
+
+                # 2. async_apply_options removes deselected calendars/persons and preserves kept workConfig
+                applied = await store.async_apply_options(
+                    entry,
+                    {
+                        "calendars": ["calendar.viktoria", "calendar.nicole"],
+                        "persons": ["person.viktoria"],
+                        "min_setback_duration_min": 60,
+                    },
+                )
+                applied_cals = [p["calendarEntityId"] for p in applied["persons"]]
+                self.assertEqual(applied_cals, ["calendar.viktoria", "calendar.nicole"])
+                viktoria = applied["persons"][0]
+                self.assertEqual(viktoria["name"], "Viktoria Custom")
+                self.assertEqual(viktoria["color"], "#112233")
+                self.assertEqual(viktoria["workConfig"]["hourlyWage"], 24.5)
+                self.assertEqual(viktoria["personEntityId"], "person.viktoria")
+                nicole = applied["persons"][1]
+                self.assertNotIn("personEntityId", nicole)
+                self.assertEqual(applied["heating"]["minSetbackDurationMin"], 60)
+
+                # 3. sync_entry_tracked_entities updates both entry.data & entry.options and bumps skip_reload_count
+                changed = storage_mod.sync_entry_tracked_entities(
+                    hass,
+                    entry,
+                    calendars=["calendar.viktoria", "calendar.nicole"],
+                    persons=["person.viktoria"],
+                )
+                self.assertTrue(changed)
+                self.assertEqual(
+                    entry.data["calendars"], ["calendar.viktoria", "calendar.nicole"]
+                )
+                self.assertEqual(
+                    entry.options["calendars"], ["calendar.viktoria", "calendar.nicole"]
+                )
+                self.assertEqual(entry.runtime_data.skip_reload_count, 1)
+
+                # 4. async_remove_calendar removes deleted calendar and updates configSyncEntityId
+                await store.async_remove_calendar("calendar.viktoria")
+                self.assertEqual(
+                    store.get_tracked_calendar_ids(entry), ["calendar.nicole"]
+                )
+                self.assertEqual(store.config["configSyncEntityId"], "calendar.nicole")
+
+                # 5. Explicitly empty persons list does not resurrect entry.data calendars
+                await store.async_remove_calendar("calendar.nicole")
+                self.assertEqual(store.get_tracked_calendar_ids(entry), [])
+
+            asyncio.run(_run())
+        finally:
+            for name, prev in saved_modules.items():
+                if prev is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = prev
+
 
 if __name__ == "__main__":
     unittest.main()

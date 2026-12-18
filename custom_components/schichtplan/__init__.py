@@ -28,7 +28,7 @@ from .const import (
 )
 from .coordinator import SchichtPlanCoordinator
 from .panel import async_register_schichtplan_panel, async_unregister_schichtplan_panel
-from .storage import SchichtPlanStore
+from .storage import SchichtPlanStore, sync_entry_tracked_entities
 from .websocket import async_register_websocket_handlers
 
 SENSOR_PLATFORMS: list[Platform] = [
@@ -60,6 +60,7 @@ class SchichtPlanRuntimeData:
     coordinator: SchichtPlanCoordinator
     calendar_store: SchichtPlanCalendarStore
     calendar_manager: SchichtPlanCalendarManager
+    skip_reload_count: int = 0
 
 
 def _get_loaded_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -92,9 +93,16 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("SchichtPlan-Integration ist nicht geladen.")
         manager = entry.runtime_data.calendar_manager
         try:
-            await manager.async_delete_calendar(str(call.data["entity_id"]))
+            result = await manager.async_delete_calendar(str(call.data["entity_id"]))
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
+        if result.get("entityId"):
+            await entry.runtime_data.store.async_remove_calendar(str(result["entityId"]))
+            sync_entry_tracked_entities(
+                hass,
+                entry,
+                calendars=entry.runtime_data.store.get_tracked_calendar_ids(entry),
+            )
         await entry.runtime_data.coordinator.async_refresh_listeners_and_data()
 
     if not hass.services.has_service(DOMAIN, SERVICE_CREATE_CALENDAR):
@@ -167,12 +175,17 @@ def _migrate_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up SchichtPlan from a config entry."""
-    store = SchichtPlanStore(hass)
-    await store.async_load(entry)
-    await store.async_sync_from_entry(entry)
-
     calendar_store = SchichtPlanCalendarStore(hass)
     await calendar_store.async_load()
+    managed_cal_ids = {
+        str(c.get("entityId") or "").strip().lower()
+        for c in calendar_store.list_calendars()
+        if c.get("entityId")
+    }
+
+    store = SchichtPlanStore(hass)
+    await store.async_load(entry)
+    await store.async_sync_from_entry(entry, managed_calendar_ids=managed_cal_ids)
 
     coordinator = SchichtPlanCoordinator(hass, entry, store)
     calendar_manager = SchichtPlanCalendarManager(hass, entry, coordinator, calendar_store)
@@ -264,5 +277,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload SchichtPlan when options are updated."""
+    """Reload SchichtPlan when options are updated (skipping internal entity syncs)."""
+    runtime_data: SchichtPlanRuntimeData | None = getattr(entry, "runtime_data", None)
+    if runtime_data is not None and runtime_data.skip_reload_count > 0:
+        runtime_data.skip_reload_count -= 1
+        return
     await hass.config_entries.async_reload(entry.entry_id)

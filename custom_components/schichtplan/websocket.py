@@ -28,7 +28,8 @@ from .calendar_store import (
     record_to_api_event_dict,
     serialize_calendar_event,
 )
-from .const import DOMAIN, EVENT_CONFIG_UPDATED
+from .const import CONF_PERSONS, DOMAIN, EVENT_CONFIG_UPDATED
+from .storage import _normalize_entity_list, sync_entry_tracked_entities
 
 _WS_REGISTERED_KEY = f"{DOMAIN}_ws_registered"
 
@@ -95,7 +96,38 @@ async def ws_save_config(
 
     store = entry.runtime_data.store
     coordinator = entry.runtime_data.coordinator
+    old_store_persons = {
+        str(p.get("personEntityId") or "").strip().lower()
+        for p in store.config.get("persons", [])
+        if isinstance(p, dict) and str(p.get("personEntityId") or "").strip()
+    }
     saved = await store.async_save(msg["config"])
+    new_cals = store.get_tracked_calendar_ids(entry)
+    new_store_persons = [
+        str(p.get("personEntityId") or "").strip()
+        for p in saved.get("persons", [])
+        if isinstance(p, dict)
+        and str(p.get("personEntityId") or "").strip().lower().startswith("person.")
+    ]
+    new_store_persons_lower = {p.lower() for p in new_store_persons}
+    removed_persons = old_store_persons - new_store_persons_lower
+    raw_entry_persons = entry.options.get(
+        CONF_PERSONS, entry.data.get(CONF_PERSONS, [])
+    )
+    merged_entry_persons = [
+        pid
+        for pid in _normalize_entity_list(raw_entry_persons, "person.")
+        if pid.lower() not in removed_persons
+    ]
+    seen_persons_lower = {pid.lower() for pid in merged_entry_persons}
+    for pid in new_store_persons:
+        low = pid.lower()
+        if low not in seen_persons_lower:
+            seen_persons_lower.add(low)
+            merged_entry_persons.append(pid)
+    sync_entry_tracked_entities(
+        hass, entry, calendars=new_cals, persons=merged_entry_persons
+    )
     await coordinator.async_refresh_listeners_and_data()
     hass.bus.async_fire(EVENT_CONFIG_UPDATED, {"source": "websocket"})
     connection.send_result(msg["id"], {"config": saved})
@@ -236,6 +268,13 @@ async def ws_delete_calendar(
         connection.send_error(msg["id"], "calendar_error", str(err))
         return
 
+    if result.get("entityId"):
+        await entry.runtime_data.store.async_remove_calendar(str(result["entityId"]))
+        sync_entry_tracked_entities(
+            hass,
+            entry,
+            calendars=entry.runtime_data.store.get_tracked_calendar_ids(entry),
+        )
     await coordinator.async_refresh_listeners_and_data()
     connection.send_result(msg["id"], result)
 

@@ -28,6 +28,7 @@ from .const import (
     DEFAULT_VACATION_HOURS,
     DOMAIN,
 )
+from .storage import SchichtPlanStore, _normalize_entity_list
 
 
 def _build_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -114,9 +115,9 @@ def _build_schema(defaults: dict[str, Any]) -> vol.Schema:
 def _normalize_input(user_input: dict[str, Any]) -> dict[str, Any]:
     title = str(user_input.get(CONF_SIDEBAR_TITLE) or DEFAULT_SIDEBAR_TITLE).strip()
     return {
-        CONF_CALENDARS: list(user_input.get(CONF_CALENDARS, [])),
+        CONF_CALENDARS: _normalize_entity_list(user_input.get(CONF_CALENDARS, []), "calendar."),
         CONF_CREATE_CALENDARS: str(user_input.get(CONF_CREATE_CALENDARS) or "").strip(),
-        CONF_PERSONS: list(user_input.get(CONF_PERSONS, [])),
+        CONF_PERSONS: _normalize_entity_list(user_input.get(CONF_PERSONS, []), "person."),
         CONF_MIN_SETBACK_MIN: int(user_input.get(CONF_MIN_SETBACK_MIN, DEFAULT_MIN_SETBACK_MIN)),
         CONF_PREHEAT_LEAD_MIN: int(user_input.get(CONF_PREHEAT_LEAD_MIN, DEFAULT_PREHEAT_LEAD_MIN)),
         CONF_VACATION_HOURS: int(user_input.get(CONF_VACATION_HOURS, DEFAULT_VACATION_HOURS)),
@@ -158,7 +159,15 @@ class SchichtPlanOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="", data=_normalize_input(user_input))
+            cleaned = _normalize_input(user_input)
+            runtime_data = getattr(self.config_entry, "runtime_data", None)
+            if runtime_data is not None and getattr(runtime_data, "store", None) is not None:
+                store = runtime_data.store
+            else:
+                store = SchichtPlanStore(self.hass)
+                await store.async_load(self.config_entry)
+            await store.async_apply_options(self.config_entry, cleaned)
+            return self.async_create_entry(title="", data=cleaned)
 
         merged: dict[str, Any] = {
             **self.config_entry.data,
@@ -168,13 +177,9 @@ class SchichtPlanOptionsFlow(OptionsFlow):
         runtime_data = getattr(self.config_entry, "runtime_data", None)
         if runtime_data is not None and getattr(runtime_data, "store", None) is not None:
             store = runtime_data.store
-            cal_ids = store.get_tracked_calendar_ids(self.config_entry)
-            person_ids = store.get_tracked_person_ids(self.config_entry)
             settings = store.get_heating_settings(self.config_entry)
-            if cal_ids:
-                merged[CONF_CALENDARS] = cal_ids
-            if person_ids:
-                merged[CONF_PERSONS] = person_ids
+            merged[CONF_CALENDARS] = store.get_tracked_calendar_ids(self.config_entry)
+            merged[CONF_PERSONS] = store.get_tracked_person_ids(self.config_entry)
             merged[CONF_MIN_SETBACK_MIN] = settings.min_setback_duration_min
             merged[CONF_PREHEAT_LEAD_MIN] = settings.preheat_lead_min
             merged[CONF_VACATION_HOURS] = settings.vacation_threshold_hours

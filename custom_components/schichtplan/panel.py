@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import mimetypes
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 from homeassistant.components import frontend, panel_custom
@@ -24,6 +25,7 @@ from .const import (
 
 _STATIC_REGISTERED_KEY = f"{DOMAIN}_static_registered"
 _PWA_VIEWS_REGISTERED_KEY = f"{DOMAIN}_pwa_views_registered"
+_PWA_REGISTERED_VIEWS_KEY = f"{DOMAIN}_pwa_registered_views"
 
 _MIME_TYPES: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
@@ -202,6 +204,33 @@ class SchichtPlanOAuthTokenView(HomeAssistantView):
     name = "schichtplan:pwa_oauth_token"
     requires_auth = False
 
+    def register(
+        self,
+        hass: HomeAssistant,
+        app: web.Application,
+        router: web.UrlDispatcher,
+    ) -> list[Any]:
+        """Register POST & OPTIONS directly without HA's aiohttp_cors wrapper.
+
+        This view enforces its own strict origin allowlist (`OFFICIAL_PWA_ORIGINS`
+        plus same-origin) and serves its own `OPTIONS` preflight handler. Calling
+        HA's `allow_cors` / `aiohttp_cors` on a resource that already defines an
+        `OPTIONS` route raises `ValueError: ... already has OPTIONS handler`
+        whenever `http.cors_allowed_origins` is configured.
+        """
+        from homeassistant.helpers.http import request_handler_factory
+
+        extra_urls = getattr(self, "extra_urls", ()) or ()
+        urls = [self.url, *extra_urls]
+        routes: list[Any] = []
+        for method in ("post", "options"):
+            handler = getattr(self, method, None)
+            if handler is None:
+                continue
+            wrapped = request_handler_factory(hass, self, handler)
+            routes.extend(router.add_route(method, url, wrapped) for url in urls)
+        return routes
+
     async def options(self, request: web.Request) -> web.Response:
         origin = resolve_allowed_cors_origin(request)
         if origin is None:
@@ -272,10 +301,18 @@ async def async_register_schichtplan_panel(
         hass.data[_STATIC_REGISTERED_KEY] = True
 
     if not hass.data.get(_PWA_VIEWS_REGISTERED_KEY):
-        hass.http.register_view(SchichtPlanOAuthTokenView())
-        hass.http.register_view(SchichtPlanPwaRedirectView())
-        hass.http.register_view(SchichtPlanPwaIndexView(dist_dir))
-        hass.http.register_view(SchichtPlanPwaAssetView(dist_dir))
+        registered: set[str] = hass.data.setdefault(_PWA_REGISTERED_VIEWS_KEY, set())
+        views = (
+            SchichtPlanOAuthTokenView(),
+            SchichtPlanPwaRedirectView(),
+            SchichtPlanPwaIndexView(dist_dir),
+            SchichtPlanPwaAssetView(dist_dir),
+        )
+        for view in views:
+            if view.name in registered:
+                continue
+            hass.http.register_view(view)
+            registered.add(view.name)
         hass.data[_PWA_VIEWS_REGISTERED_KEY] = True
 
     await panel_custom.async_register_panel(
