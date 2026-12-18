@@ -5,28 +5,51 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+import voluptuous as vol
 
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+
+from .calendar import SchichtPlanCalendarManager
+from .calendar_store import SchichtPlanCalendarStore, parse_calendar_names_csv
 from .const import (
+    CONF_CALENDARS,
+    CONF_CREATE_CALENDARS,
     CONF_SHOW_SIDEBAR,
     CONF_SIDEBAR_TITLE,
     DEFAULT_SHOW_SIDEBAR,
     DEFAULT_SIDEBAR_TITLE,
     DOMAIN,
+    SERVICE_CREATE_CALENDAR,
+    SERVICE_DELETE_CALENDAR,
 )
 from .coordinator import SchichtPlanCoordinator
 from .panel import async_register_schichtplan_panel, async_unregister_schichtplan_panel
 from .storage import SchichtPlanStore
 from .websocket import async_register_websocket_handlers
 
-PLATFORMS: list[Platform] = [
+SENSOR_PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.SENSOR,
     Platform.NUMBER,
 ]
+PLATFORMS: list[Platform] = [Platform.CALENDAR, *SENSOR_PLATFORMS]
+
+CREATE_CALENDAR_SCHEMA = vol.Schema(
+    {
+        vol.Required("name"): cv.string,
+        vol.Optional("color"): cv.string,
+    }
+)
+
+DELETE_CALENDAR_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.string,
+    }
+)
 
 
 @dataclass(slots=True)
@@ -35,6 +58,73 @@ class SchichtPlanRuntimeData:
 
     store: SchichtPlanStore
     coordinator: SchichtPlanCoordinator
+    calendar_store: SchichtPlanCalendarStore
+    calendar_manager: SchichtPlanCalendarManager
+
+
+def _get_loaded_entry(hass: HomeAssistant) -> ConfigEntry | None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if (
+            entry.state is ConfigEntryState.LOADED
+            and getattr(entry, "runtime_data", None) is not None
+        ):
+            return entry
+    return None
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    async def _handle_create_calendar(call: ServiceCall) -> None:
+        entry = _get_loaded_entry(hass)
+        if entry is None:
+            raise HomeAssistantError("SchichtPlan-Integration ist nicht geladen.")
+        manager = entry.runtime_data.calendar_manager
+        try:
+            await manager.async_create_calendar(
+                str(call.data["name"]),
+                call.data.get("color"),
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    async def _handle_delete_calendar(call: ServiceCall) -> None:
+        entry = _get_loaded_entry(hass)
+        if entry is None:
+            raise HomeAssistantError("SchichtPlan-Integration ist nicht geladen.")
+        manager = entry.runtime_data.calendar_manager
+        try:
+            await manager.async_delete_calendar(str(call.data["entity_id"]))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        await entry.runtime_data.coordinator.async_refresh_listeners_and_data()
+
+    if not hass.services.has_service(DOMAIN, SERVICE_CREATE_CALENDAR):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_CREATE_CALENDAR,
+            _handle_create_calendar,
+            schema=CREATE_CALENDAR_SCHEMA,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_DELETE_CALENDAR):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_DELETE_CALENDAR,
+            _handle_delete_calendar,
+            schema=DELETE_CALENDAR_SCHEMA,
+        )
+
+
+def _unregister_services_if_unused(hass: HomeAssistant, unloading_entry_id: str) -> None:
+    remaining = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.entry_id != unloading_entry_id and e.state is ConfigEntryState.LOADED
+    ]
+    if remaining:
+        return
+    if hass.services.has_service(DOMAIN, SERVICE_CREATE_CALENDAR):
+        hass.services.async_remove(DOMAIN, SERVICE_CREATE_CALENDAR)
+    if hass.services.has_service(DOMAIN, SERVICE_DELETE_CALENDAR):
+        hass.services.async_remove(DOMAIN, SERVICE_DELETE_CALENDAR)
 
 
 def _migrate_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -81,13 +171,69 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await store.async_load(entry)
     await store.async_sync_from_entry(entry)
 
+    calendar_store = SchichtPlanCalendarStore(hass)
+    await calendar_store.async_load()
+
     coordinator = SchichtPlanCoordinator(hass, entry, store)
+    calendar_manager = SchichtPlanCalendarManager(hass, entry, coordinator, calendar_store)
+
+    entry.runtime_data = SchichtPlanRuntimeData(
+        store=store,
+        coordinator=coordinator,
+        calendar_store=calendar_store,
+        calendar_manager=calendar_manager,
+    )
+
+    # Set up calendar entities first so any newly configured calendars exist before evaluation
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.CALENDAR])
+
+    raw_new_cals = entry.options.get(
+        CONF_CREATE_CALENDARS, entry.data.get(CONF_CREATE_CALENDARS, "")
+    )
+    new_cal_names = parse_calendar_names_csv(str(raw_new_cals or ""))
+    created_entity_ids: list[str] = []
+    for name in new_cal_names:
+        created = await calendar_manager.async_create_calendar(
+            name, skip_if_name_exists=True
+        )
+        if created.get("entityId"):
+            created_entity_ids.append(str(created["entityId"]))
+
+    if created_entity_ids:
+        await store.async_ensure_calendars_tracked(entry, created_entity_ids)
+
+    # Clear one-shot create_calendars input so deleted calendars stay deleted across reloads
+    if raw_new_cals or created_entity_ids:
+        new_data = dict(entry.data)
+        new_options = dict(entry.options)
+        changed = False
+        if CONF_CREATE_CALENDARS in new_data:
+            new_data.pop(CONF_CREATE_CALENDARS, None)
+            changed = True
+        if CONF_CREATE_CALENDARS in new_options:
+            new_options.pop(CONF_CREATE_CALENDARS, None)
+            changed = True
+        if created_entity_ids:
+            target_key = CONF_CALENDARS
+            base_cals = list(new_options.get(target_key, new_data.get(target_key, [])))
+            for eid in created_entity_ids:
+                if eid not in base_cals:
+                    base_cals.append(eid)
+            if new_options:
+                new_options[target_key] = base_cals
+            else:
+                new_data[target_key] = base_cals
+            changed = True
+        if changed:
+            hass.config_entries.async_update_entry(
+                entry, data=new_data, options=new_options
+            )
+
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_start_listeners()
 
-    entry.runtime_data = SchichtPlanRuntimeData(store=store, coordinator=coordinator)
-
     async_register_websocket_handlers(hass)
+    _register_services(hass)
 
     show_sidebar = entry.options.get(
         CONF_SHOW_SIDEBAR, entry.data.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR)
@@ -101,7 +247,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_unregister_schichtplan_panel(hass)
 
     _migrate_legacy_entities(hass, entry)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, SENSOR_PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
@@ -112,6 +258,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     runtime_data: SchichtPlanRuntimeData | None = getattr(entry, "runtime_data", None)
     if runtime_data is not None:
         runtime_data.coordinator.async_stop_listeners()
+    _unregister_services_if_unused(hass, entry.entry_id)
     async_unregister_schichtplan_panel(hass)
     return unload_ok
 

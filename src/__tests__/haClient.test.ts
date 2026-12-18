@@ -320,4 +320,89 @@ describe('HAClient REST + WebSocket + Fallback integration', () => {
 
     ws.close()
   })
+
+  it('lists, creates, and deletes managed HA calendars via WS and handles unknown_command', async () => {
+    const wsCommands: string[] = []
+    let failUnknown = false
+
+    const client = new HAClient({
+      baseUrl: 'https://ha.local:8123',
+      accessToken: 'token',
+      fetchFn: (async () => new Response(JSON.stringify([]), { status: 200 })) as typeof fetch,
+      createWebSocket: () =>
+        new FakeWebSocket((msg) => {
+          wsCommands.push(String(msg.type))
+          if (failUnknown && String(msg.type).startsWith('schichtplan/')) {
+            return {
+              success: false,
+              error: { code: 'unknown_command', message: 'Unknown command.' },
+            }
+          }
+          if (msg.type === 'schichtplan/list_calendars') {
+            return {
+              success: true,
+              result: {
+                calendars: [
+                  {
+                    id: 'schicht_lisa',
+                    entityId: 'calendar.schicht_lisa',
+                    name: 'Schicht Lisa',
+                    color: '#2563EB',
+                    managed: true,
+                    supportedFeatures: 7,
+                  },
+                ],
+              },
+            }
+          }
+          if (msg.type === 'schichtplan/create_calendar') {
+            return {
+              success: true,
+              result: {
+                calendar: {
+                  id: 'schicht_max',
+                  entityId: 'calendar.schicht_max',
+                  name: msg.name,
+                  color: msg.color ?? '#0F766E',
+                  managed: true,
+                  supportedFeatures: 7,
+                },
+              },
+            }
+          }
+          if (msg.type === 'schichtplan/delete_calendar') {
+            return {
+              success: true,
+              result: {
+                deleted: true,
+                id: 'schicht_max',
+                entityId: msg.entity_id,
+              },
+            }
+          }
+          return { success: true, result: {} }
+        }) as unknown as WebSocket,
+    })
+
+    const listed = await client.listManagedCalendars()
+    expect(listed).toHaveLength(1)
+    expect(listed[0].entityId).toBe('calendar.schicht_lisa')
+
+    const created = await client.createCalendar('Schicht Max', '#0F766E')
+    expect(created.entityId).toBe('calendar.schicht_max')
+    expect(created.name).toBe('Schicht Max')
+
+    await client.deleteCalendar('calendar.schicht_max')
+    await new Promise((r) => setTimeout(r, 15))
+    expect(wsCommands).toContain('schichtplan/list_calendars')
+    expect(wsCommands).toContain('schichtplan/create_calendar')
+    expect(wsCommands).toContain('schichtplan/delete_calendar')
+    expect(wsCommands).toContain('schichtplan/refresh')
+
+    failUnknown = true
+    await expect(client.listManagedCalendars()).resolves.toEqual([])
+    await expect(client.createCalendar('Schicht Neu')).rejects.toThrow(/v1\.5\.0/)
+    await expect(client.deleteCalendar('calendar.schicht_neu')).rejects.toThrow(/v1\.5\.0/)
+    client.close()
+  })
 })

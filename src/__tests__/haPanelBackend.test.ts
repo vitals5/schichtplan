@@ -156,6 +156,79 @@ describe('HAPanelBackend WebSocket & frontend bridge integration', () => {
     ])
   })
 
+  it('lists, creates, and deletes managed HA calendars via WebSocket commands', async () => {
+    const { bridge, wsCalls } = createMockBridge()
+    const origCallWS = bridge.callWS
+    bridge.callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      wsCalls.push(msg as { type: string; [key: string]: unknown })
+      if (msg.type === 'schichtplan/list_calendars') {
+        return {
+          calendars: [
+            {
+              id: 'schicht_lisa',
+              entityId: 'calendar.schicht_lisa',
+              name: 'Schicht Lisa',
+              color: '#2563EB',
+              managed: true,
+              supportedFeatures: 7,
+            },
+          ],
+        }
+      }
+      if (msg.type === 'schichtplan/create_calendar') {
+        return {
+          calendar: {
+            id: 'schicht_max',
+            entityId: 'calendar.schicht_max',
+            name: String(msg.name),
+            color: String(msg.color ?? '#0F766E'),
+            managed: true,
+            supportedFeatures: 7,
+          },
+        }
+      }
+      if (msg.type === 'schichtplan/delete_calendar') {
+        return { deleted: true, id: 'schicht_max', entityId: String(msg.entity_id) }
+      }
+      return origCallWS(msg)
+    }) as unknown as typeof bridge.callWS
+
+    const backend = new HAPanelBackend(bridge)
+    const listed = await backend.listManagedCalendars()
+    expect(listed).toHaveLength(1)
+    expect(listed[0].entityId).toBe('calendar.schicht_lisa')
+
+    const created = await backend.createCalendar('Schicht Max', '#0F766E')
+    expect(created.entityId).toBe('calendar.schicht_max')
+    expect(created.name).toBe('Schicht Max')
+
+    await backend.deleteCalendar('calendar.schicht_max')
+
+    expect(wsCalls.some((m) => m.type === 'schichtplan/list_calendars')).toBe(true)
+    expect(wsCalls.some((m) => m.type === 'schichtplan/create_calendar' && m.name === 'Schicht Max')).toBe(true)
+    expect(wsCalls.some((m) => m.type === 'schichtplan/delete_calendar' && m.entity_id === 'calendar.schicht_max')).toBe(true)
+    expect(wsCalls.some((m) => m.type === 'schichtplan/refresh')).toBe(true)
+  })
+
+  it('handles unknown_command gracefully on older HA integration versions in HAPanelBackend', async () => {
+    const { bridge } = createMockBridge()
+    bridge.callWS = vi.fn(async () => {
+      throw { code: 'unknown_command', message: 'Unknown command.' }
+    }) as unknown as typeof bridge.callWS
+    const backend = new HAPanelBackend(bridge)
+
+    await expect(backend.listManagedCalendars()).resolves.toEqual([])
+    await expect(backend.createCalendar('Schicht Neu')).rejects.toThrow(/v1\.5\.0/)
+    await expect(backend.deleteCalendar('calendar.schicht_neu')).rejects.toThrow(/v1\.5\.0/)
+
+    bridge.callWS = vi.fn(async () => {
+      throw { code: 'invalid_format', message: 'Kalendername darf nicht leer sein.' }
+    }) as unknown as typeof bridge.callWS
+    await expect(backend.createCalendar('   ')).rejects.toThrow(
+      /Kalendername darf nicht leer sein/,
+    )
+  })
+
   it('round-trips configuration through schichtplan/save_config and schichtplan/get_config', async () => {
     const { bridge } = createMockBridge()
     const backend = new HAPanelBackend(bridge)

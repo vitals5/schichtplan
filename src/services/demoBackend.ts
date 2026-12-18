@@ -2,6 +2,7 @@ import { DEFAULT_PERSONS, DEFAULT_PROFILES, DEFAULT_TIME_ZONE } from '../data/de
 import type {
   AppConfig,
   HAConnectionTestResult,
+  ManagedCalendarInfo,
   RawHACalendarEvent,
 } from '../types'
 import {
@@ -24,6 +25,28 @@ import type {
 const DEMO_EVENTS_STORAGE_KEY = 'schichtplan_demo_events_v1'
 const DEMO_SEEDED_KEY = 'schichtplan_demo_seeded_v1'
 const DEMO_PERSON_STATES_KEY = 'schichtplan_demo_person_states_v1'
+const DEMO_CALENDARS_STORAGE_KEY = 'schichtplan_demo_calendars_v1'
+
+const DEMO_CALENDAR_PALETTE = [
+  '#2563EB',
+  '#0F766E',
+  '#D97706',
+  '#E11D48',
+  '#059669',
+  '#0284C7',
+]
+
+function slugifyDemoCalendarName(name: string): string {
+  const normalized = name
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+  const slug = normalized.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+  return slug || 'kalender'
+}
 
 type DemoStore = Record<string, RawHACalendarEvent[]>
 type DemoPersonStateMap = Record<string, string>
@@ -212,9 +235,30 @@ export class DemoBackend implements CalendarBackend {
     this.savePersonStates(curr)
   }
 
+  private loadManagedCalendars(): ManagedCalendarInfo[] {
+    const storage = getStorage()
+    if (!storage) return []
+    try {
+      const raw = storage.getItem(DEMO_CALENDARS_STORAGE_KEY)
+      if (!raw) return []
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? (parsed as ManagedCalendarInfo[]) : []
+    } catch {
+      return []
+    }
+  }
+
+  private saveManagedCalendars(list: ManagedCalendarInfo[]): void {
+    const storage = getStorage()
+    if (storage) {
+      storage.setItem(DEMO_CALENDARS_STORAGE_KEY, JSON.stringify(list))
+    }
+  }
+
   resetDemoData(): void {
     const seed = buildSeedEvents()
     this.saveStore(seed)
+    this.saveManagedCalendars([])
     this.savePersonStates({
       'person.viktor': 'not_home',
       'person.anna': 'not_home',
@@ -223,41 +267,57 @@ export class DemoBackend implements CalendarBackend {
 
   async testConnection(): Promise<HAConnectionTestResult> {
     const pStates = this.loadPersonStates()
+    const managed = this.loadManagedCalendars()
+    const baseCalendars = [
+      {
+        entityId: 'calendar.schicht_viktor',
+        domain: 'calendar' as const,
+        friendlyName: 'Schichtplan Viktor',
+        state: 'off',
+        supportedFeatures: 7,
+      },
+      {
+        entityId: 'calendar.schicht_anna',
+        domain: 'calendar' as const,
+        friendlyName: 'Schichtplan Anna',
+        state: 'off',
+        supportedFeatures: 7,
+      },
+      {
+        entityId: 'calendar.feiertage_bayern',
+        domain: 'calendar' as const,
+        friendlyName: 'Feiertage (Bayern)',
+        state: 'off',
+        supportedFeatures: 0,
+      },
+      {
+        entityId: 'calendar.schulferien_bayern',
+        domain: 'calendar' as const,
+        friendlyName: 'Schulferien (Bayern)',
+        state: 'off',
+        supportedFeatures: 0,
+      },
+    ]
+    const seen = new Set(baseCalendars.map((c) => c.entityId))
+    for (const cal of managed) {
+      if (!seen.has(cal.entityId)) {
+        seen.add(cal.entityId)
+        baseCalendars.push({
+          entityId: cal.entityId,
+          domain: 'calendar' as const,
+          friendlyName: cal.name,
+          state: 'off',
+          supportedFeatures: cal.supportedFeatures ?? 7,
+        })
+      }
+    }
+
     return {
       ok: true,
       version: 'Demo 2026.12',
       locationName: 'Zuhause (Demo-Modus)',
       timeZone: DEFAULT_TIME_ZONE,
-      calendars: [
-        {
-          entityId: 'calendar.schicht_viktor',
-          domain: 'calendar',
-          friendlyName: 'Schichtplan Viktor',
-          state: 'off',
-          supportedFeatures: 7,
-        },
-        {
-          entityId: 'calendar.schicht_anna',
-          domain: 'calendar',
-          friendlyName: 'Schichtplan Anna',
-          state: 'off',
-          supportedFeatures: 7,
-        },
-        {
-          entityId: 'calendar.feiertage_bayern',
-          domain: 'calendar',
-          friendlyName: 'Feiertage (Bayern)',
-          state: 'off',
-          supportedFeatures: 0,
-        },
-        {
-          entityId: 'calendar.schulferien_bayern',
-          domain: 'calendar',
-          friendlyName: 'Schulferien (Bayern)',
-          state: 'off',
-          supportedFeatures: 0,
-        },
-      ],
+      calendars: baseCalendars,
       persons: [
         {
           entityId: 'person.viktor',
@@ -412,5 +472,63 @@ export class DemoBackend implements CalendarBackend {
     } else {
       await this.createEvent(configEntityId, writeInput)
     }
+  }
+
+  async listManagedCalendars(): Promise<ManagedCalendarInfo[]> {
+    return this.loadManagedCalendars()
+  }
+
+  async createCalendar(name: string, color?: string): Promise<ManagedCalendarInfo> {
+    const cleanName = name.trim()
+    if (!cleanName) {
+      throw new Error('Kalendername darf nicht leer sein.')
+    }
+    const managed = this.loadManagedCalendars()
+    const baseSlug = slugifyDemoCalendarName(cleanName)
+    const takenEntityIds = new Set<string>([
+      'calendar.schicht_viktor',
+      'calendar.schicht_anna',
+      'calendar.feiertage_bayern',
+      'calendar.schulferien_bayern',
+      ...managed.map((c) => c.entityId),
+    ])
+    let candidateId = baseSlug
+    let suffix = 2
+    while (takenEntityIds.has(`calendar.${candidateId}`)) {
+      candidateId = `${baseSlug}_${suffix}`
+      suffix += 1
+    }
+    const resolvedColor =
+      color && /^#[0-9a-fA-F]{6}$/.test(color.trim())
+        ? color.trim().toUpperCase()
+        : DEMO_CALENDAR_PALETTE[managed.length % DEMO_CALENDAR_PALETTE.length]
+    const created: ManagedCalendarInfo = {
+      id: candidateId,
+      entityId: `calendar.${candidateId}`,
+      name: cleanName,
+      color: resolvedColor,
+      managed: true,
+      supportedFeatures: 7,
+    }
+    this.saveManagedCalendars([...managed, created])
+    const store = this.loadStore()
+    if (!store[created.entityId]) {
+      store[created.entityId] = []
+      this.saveStore(store)
+    }
+    return created
+  }
+
+  async deleteCalendar(entityId: string): Promise<void> {
+    const clean = entityId.trim()
+    const managed = this.loadManagedCalendars()
+    const next = managed.filter((c) => c.entityId !== clean && c.id !== clean)
+    if (next.length === managed.length) {
+      throw new Error(`Verwalteter Demo-Kalender nicht gefunden: ${clean}`)
+    }
+    this.saveManagedCalendars(next)
+    const store = this.loadStore()
+    delete store[clean]
+    this.saveStore(store)
   }
 }

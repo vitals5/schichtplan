@@ -18,7 +18,7 @@ Plattformübergreifender **Schicht-, Urlaubs- und Abwesenheitsplaner** für Mehr
 
 ### 2. Integration per UI einrichten
 - Öffne **Einstellungen → Geräte & Dienste → Integration hinzufügen** und wähle **SchichtPlan** (oder klicke oben auf **Add Integration**).
-- Wähle im Dialog deine Haushalts-Kalender (`calendar.*`, z. B. `local_calendar`) sowie optional die zugehörigen `person.*`-Entitäten und deine Schwellenwerte aus.
+- Lege im Feld **Neue Kalender direkt anlegen** optional direkt neue Kalender (kommagetrennt, z. B. `Schicht Viktor, Schicht Anna`) an oder wähle bestehende `calendar.*`-Entitäten sowie optionale `person.*`-Entitäten und Schwellenwerte aus. Weitere Kalender lassen sich später jederzeit in der App (**Haushalt → Kalender anlegen**) oder über die HA-Services `schichtplan.create_calendar` / `schichtplan.delete_calendar` anlegen und verwalten.
 
 ### 3. Direkt in der Seitenleiste planen
 - Im Home-Assistant-Menü erscheint der neue Punkt **SchichtPlan** (Desktop & Mobile/Companion App).
@@ -78,6 +78,7 @@ actions:
 
 ## Funktionsumfang im SchichtPlan-Editor
 
+- **Kalender direkt anlegen & verwalten**: Neue Home-Assistant-Kalender (`calendar.*`) ohne Umweg direkt in der App (**Haushalt → Kalender anlegen** oder 1-Klick im Personen-Formular), bei der Integrationseinrichtung sowie per HA-Service (`schichtplan.create_calendar` / `schichtplan.delete_calendar`) erstellen und entfernen.
 - **Monats- & Wochenansicht** mit Umschalter **Haushaltsansicht** vs. **Einzelansicht**.
 - **Stempel-Modus (Paint Mode)** für schnelle 1-Tipp-Eintragung auf Smartphone & Desktop inkl. Radierer.
 - **Schichtprofile** inkl. automatischer **Nachtschicht-Erkennung** (`endTime <= startTime`), **Fahrzeit-Puffern** und **`isHomePresence`** (*Urlaub zu Hause* vs. *Urlaub abwesend*).

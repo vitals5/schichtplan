@@ -1,7 +1,7 @@
 {
   "domain": "schichtplan",
   "name": "SchichtPlan",
-  "after_dependencies": ["calendar", "local_calendar", "person"],
+  "after_dependencies": ["local_calendar", "person"],
   "categories": ["productivity_information.calendars_todos", "presence_location"],
   "codeowners": ["@vitals5"],
   "config_flow": true,
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/vitals5/schichtplan-pwa/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.4.0"
+  "version": "1.5.0"
 }

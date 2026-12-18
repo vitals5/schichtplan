@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_CALENDARS,
+    CONF_CREATE_CALENDARS,
     CONF_FORECAST_HORIZON_HOURS,
     CONF_MIN_SETBACK_MIN,
     CONF_PERSONS,
@@ -38,6 +39,10 @@ def _build_schema(defaults: dict[str, Any]) -> vol.Schema:
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar", multiple=True)
             ),
+            vol.Optional(
+                CONF_CREATE_CALENDARS,
+                default=defaults.get(CONF_CREATE_CALENDARS, ""),
+            ): selector.TextSelector(),
             vol.Optional(
                 CONF_PERSONS,
                 default=defaults.get(CONF_PERSONS, []),
@@ -110,6 +115,7 @@ def _normalize_input(user_input: dict[str, Any]) -> dict[str, Any]:
     title = str(user_input.get(CONF_SIDEBAR_TITLE) or DEFAULT_SIDEBAR_TITLE).strip()
     return {
         CONF_CALENDARS: list(user_input.get(CONF_CALENDARS, [])),
+        CONF_CREATE_CALENDARS: str(user_input.get(CONF_CREATE_CALENDARS) or "").strip(),
         CONF_PERSONS: list(user_input.get(CONF_PERSONS, [])),
         CONF_MIN_SETBACK_MIN: int(user_input.get(CONF_MIN_SETBACK_MIN, DEFAULT_MIN_SETBACK_MIN)),
         CONF_PREHEAT_LEAD_MIN: int(user_input.get(CONF_PREHEAT_LEAD_MIN, DEFAULT_PREHEAT_LEAD_MIN)),
@@ -157,6 +163,7 @@ class SchichtPlanOptionsFlow(OptionsFlow):
         merged: dict[str, Any] = {
             **self.config_entry.data,
             **self.config_entry.options,
+            CONF_CREATE_CALENDARS: "",
         }
         runtime_data = getattr(self.config_entry, "runtime_data", None)
         if runtime_data is not None and getattr(runtime_data, "store", None) is not None:

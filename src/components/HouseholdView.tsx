@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Check, Eye, EyeOff, Pencil, Plus, Sparkles, Trash2, UserPlus, X } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import { Calendar, CalendarPlus, Check, Eye, EyeOff, Pencil, Plus, Sparkles, Trash2, UserPlus, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { PERSON_COLOR_SWATCHES } from '../data/defaults'
 import type { HouseholdPerson, OverlayCalendarConfig } from '../types'
@@ -22,6 +22,10 @@ export function HouseholdView() {
     config,
     discoveredCalendars,
     discoveredPersons,
+    managedCalendars,
+    canCreateCalendars,
+    createCalendar,
+    deleteManagedCalendar,
     upsertPerson,
     deletePerson,
     upsertOverlay,
@@ -32,9 +36,40 @@ export function HouseholdView() {
   const [editingPerson, setEditingPerson] = useState<HouseholdPerson | null>(null)
   const [isNewPerson, setIsNewPerson] = useState(false)
 
+  const [showCreateCalendar, setShowCreateCalendar] = useState(false)
+  const [newCalName, setNewCalName] = useState('')
+  const [newCalColor, setNewCalColor] = useState<string>(PERSON_COLOR_SWATCHES[0])
+  const [creatingCal, setCreatingCal] = useState(false)
+
+  const [inlineCreatingCal, setInlineCreatingCal] = useState(false)
+  const [showInlineCalInput, setShowInlineCalInput] = useState(false)
+  const [inlineCalName, setInlineCalName] = useState('')
+  const [confirmDeleteCalId, setConfirmDeleteCalId] = useState<string | null>(null)
+
   const [newOverlayEntity, setNewOverlayEntity] = useState('calendar.')
   const [newOverlayName, setNewOverlayName] = useState('')
   const [newOverlayColor, setNewOverlayColor] = useState('#D97706')
+
+  useEffect(() => {
+    setShowInlineCalInput(false)
+    setInlineCalName('')
+  }, [editingPerson?.id])
+
+  const handleCreateStandaloneCalendar = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = newCalName.trim()
+    if (!trimmed || creatingCal) return
+    setCreatingCal(true)
+    try {
+      const created = await createCalendar(trimmed, newCalColor)
+      if (created) {
+        setNewCalName('')
+        setShowCreateCalendar(false)
+      }
+    } finally {
+      setCreatingCal(false)
+    }
+  }
 
   const handleSavePerson = () => {
     if (!editingPerson) return
@@ -92,23 +127,111 @@ export function HouseholdView() {
           <div>
             <h1 className="text-lg font-bold">Haushaltsmitglieder</h1>
             <p className="text-xs text-[#52525B] dark:text-[#A1A1AA]">
-              Ordne jeder Person einen eigenen Home Assistant{' '}
-              <code className="font-mono">local_calendar</code> und optional eine{' '}
+              Ordne jeder Person einen eigenen Home-Assistant-Kalender (
+              <code className="font-mono">calendar.*</code>) und optional eine{' '}
               <code className="font-mono">person.*</code>-Entität für die Präsenz-Erkennung zu.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setIsNewPerson(true)
-              setEditingPerson(createBlankPerson())
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>Person anlegen</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateCalendars && (
+              <button
+                type="button"
+                onClick={() => setShowCreateCalendar((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:border-[#2563EB]/40 hover:bg-[#FFFFFF] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5] dark:hover:bg-[#22252B]"
+              >
+                <CalendarPlus className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                <span>Kalender anlegen</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowInlineCalInput(false)
+                setInlineCalName('')
+                setIsNewPerson(true)
+                setEditingPerson(createBlankPerson())
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Person anlegen</span>
+            </button>
+          </div>
         </div>
+
+        {showCreateCalendar && canCreateCalendars && (
+          <form
+            onSubmit={(e) => void handleCreateStandaloneCalendar(e)}
+            className="rounded-2xl border border-[#2563EB]/30 bg-[#FFFFFF] p-4 shadow-sm sm:p-5 dark:border-[#3B82F6]/30 dark:bg-[#191B1F]"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarPlus className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                <h2 className="text-sm font-bold">Neuen Home-Assistant-Kalender anlegen</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateCalendar(false)}
+                aria-label="Kalender-Formular schließen"
+                className="rounded-lg p-1 text-[#71717A] hover:bg-[#F7F7F5] dark:hover:bg-[#22252B]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                  Kalendername
+                </label>
+                <input
+                  type="text"
+                  value={newCalName}
+                  onChange={(e) => setNewCalName(e.target.value)}
+                  placeholder="z. B. Schicht Lisa"
+                  className="w-full rounded-xl border border-[#E5E4DF] bg-[#F7F7F5] px-3 py-2 text-sm dark:border-[#2C3038] dark:bg-[#111214]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                  Farbkennzeichnung
+                </label>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {PERSON_COLOR_SWATCHES.map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => setNewCalColor(swatch)}
+                      aria-label={`Farbe ${swatch}`}
+                      className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                        newCalColor === swatch
+                          ? 'scale-110 border-[#18181B] dark:border-white'
+                          : 'border-transparent hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateCalendar(false)}
+                className="rounded-xl border border-[#E5E4DF] px-3.5 py-2 text-xs font-semibold text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA] dark:hover:bg-[#22252B]"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={creatingCal || !newCalName.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                <span>{creatingCal ? 'Wird angelegt…' : 'Kalender anlegen'}</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {editingPerson && (
           <div className="rounded-2xl border border-[#2563EB]/40 bg-[#FFFFFF] p-4 shadow-sm sm:p-5 dark:border-[#3B82F6]/40 dark:bg-[#191B1F]">
@@ -194,9 +317,98 @@ export function HouseholdView() {
               {/* HA Calendar & Person Mapping */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                    HA Kalender-Entität (calendar.*)
-                  </label>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                    <label className="block text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                      HA Kalender-Entität (calendar.*)
+                    </label>
+                    {canCreateCalendars &&
+                      (editingPerson.name.trim() ? (
+                        <button
+                          type="button"
+                          disabled={inlineCreatingCal}
+                          onClick={() => {
+                            const calTitle = `Schicht ${editingPerson.name.trim()}`
+                            void (async () => {
+                              setInlineCreatingCal(true)
+                              try {
+                                const created = await createCalendar(
+                                  calTitle,
+                                  editingPerson.color,
+                                )
+                                if (created) {
+                                  setEditingPerson((prev) =>
+                                    prev
+                                      ? { ...prev, calendarEntityId: created.entityId }
+                                      : prev,
+                                  )
+                                }
+                              } finally {
+                                setInlineCreatingCal(false)
+                              }
+                            })()
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2563EB] hover:bg-[#2563EB]/20 disabled:opacity-50 dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]"
+                        >
+                          <CalendarPlus className="h-3 w-3" />
+                          <span>
+                            {inlineCreatingCal
+                              ? 'Lege an…'
+                              : `+ Kalender „Schicht ${editingPerson.name.trim()}“ anlegen`}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setShowInlineCalInput((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2563EB] hover:bg-[#2563EB]/20 dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]"
+                        >
+                          <CalendarPlus className="h-3 w-3" />
+                          <span>+ Neuen Kalender anlegen</span>
+                        </button>
+                      ))}
+                  </div>
+                  {canCreateCalendars && !editingPerson.name.trim() && showInlineCalInput && (
+                    <div className="mb-2 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={inlineCalName}
+                        onChange={(e) => setInlineCalName(e.target.value)}
+                        placeholder="z. B. Schicht Anna"
+                        className="min-w-0 flex-1 rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1.5 text-xs dark:border-[#2C3038] dark:bg-[#111214]"
+                      />
+                      <button
+                        type="button"
+                        disabled={inlineCreatingCal || !inlineCalName.trim()}
+                        onClick={() => {
+                          const calTitle = inlineCalName.trim()
+                          if (!calTitle) return
+                          void (async () => {
+                            setInlineCreatingCal(true)
+                            try {
+                              const created = await createCalendar(
+                                calTitle,
+                                editingPerson.color,
+                              )
+                              if (created) {
+                                setEditingPerson((prev) =>
+                                  prev
+                                    ? { ...prev, calendarEntityId: created.entityId }
+                                    : prev,
+                                )
+                                setInlineCalName('')
+                                setShowInlineCalInput(false)
+                              }
+                            } finally {
+                              setInlineCreatingCal(false)
+                            }
+                          })()
+                        }}
+                        className="rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                      >
+                        {inlineCreatingCal ? '…' : 'Anlegen'}
+                      </button>
+                    </div>
+                  )}
                   {discoveredCalendars.length > 0 && (
                     <select
                       value={
@@ -358,6 +570,108 @@ export function HouseholdView() {
           ))}
         </div>
       </section>
+
+      {/* Section 1b: SchichtPlan-managed Home Assistant Calendars */}
+      {managedCalendars.length > 0 && (
+        <section className="space-y-3">
+          <div className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                <h2 className="text-base font-bold">SchichtPlan-Kalender</h2>
+              </div>
+              {canCreateCalendars && !showCreateCalendar && (
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCalendar(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] bg-[#F7F7F5] px-2.5 py-1 text-xs font-semibold text-[#18181B] hover:border-[#2563EB]/40 dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Neu</span>
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+              Direkt über SchichtPlan angelegte Home-Assistant-Kalender (<code className="font-mono">calendar.*</code>).
+            </p>
+
+            <div className="mt-3 space-y-2">
+              {managedCalendars.map((cal) => {
+                const assignedPersons = config.persons.filter(
+                  (p) => p.calendarEntityId === cal.entityId,
+                )
+                const isConfirming = confirmDeleteCalId === cal.entityId
+                return (
+                  <div
+                    key={cal.entityId}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/60 px-3 py-2.5 dark:border-[#2C3038] dark:bg-[#111214]"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: cal.color ?? '#2563EB' }}
+                      />
+                      <div>
+                        <div className="text-xs font-bold">{cal.name}</div>
+                        <div className="font-mono text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                          {cal.entityId}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          assignedPersons.length > 0
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-[#E5E4DF]/70 text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {assignedPersons.length > 0
+                          ? `Zugeordnet: ${assignedPersons.map((p) => p.name).join(', ')}`
+                          : 'Unzugeordnet'}
+                      </span>
+
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void deleteManagedCalendar(cal.entityId).then(() =>
+                                setConfirmDeleteCalId(null),
+                              )
+                            }}
+                            className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                          >
+                            Wirklich löschen?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCalId(null)}
+                            aria-label="Löschen abbrechen"
+                            className="rounded-lg border border-[#E5E4DF] p-1.5 text-[#71717A] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:hover:bg-[#22252B]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCalId(cal.entityId)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E4DF] px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038] dark:text-[#A1A1AA]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Löschen</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Section 2: Read-Only Overlay Calendars (Feiertage & Schulferien) */}
       <section className="space-y-3">

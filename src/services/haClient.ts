@@ -48,6 +48,17 @@ interface HAConfigResponse {
   version?: string
 }
 
+function isUnknownCommandError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const candidate = err as { code?: unknown; message?: unknown }
+  if (candidate.code === 'unknown_command') return true
+  if (typeof candidate.message === 'string') {
+    const lower = candidate.message.toLowerCase()
+    return lower.includes('unknown_command') || lower.includes('unknown command')
+  }
+  return false
+}
+
 export class HAClientError extends Error {
   status?: number
   hint?: string
@@ -99,6 +110,70 @@ export class HAClient implements CalendarBackend {
     cb: (event: unknown) => void,
   ): Promise<() => void> {
     return this.wsClient.subscribeEvents(eventType, cb)
+  }
+
+  async listManagedCalendars(): Promise<import('../types').ManagedCalendarInfo[]> {
+    try {
+      const res = await this.wsClient.sendCommand<{
+        calendars?: import('../types').ManagedCalendarInfo[]
+      }>({
+        type: 'schichtplan/list_calendars',
+      })
+      return Array.isArray(res?.calendars) ? res.calendars : []
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        return []
+      }
+      throw err
+    }
+  }
+
+  async createCalendar(
+    name: string,
+    color?: string,
+  ): Promise<import('../types').ManagedCalendarInfo> {
+    try {
+      const res = await this.wsClient.sendCommand<{
+        calendar?: import('../types').ManagedCalendarInfo
+      }>({
+        type: 'schichtplan/create_calendar',
+        name,
+        ...(color ? { color } : {}),
+      })
+      if (!res?.calendar?.entityId) {
+        throw new HAClientError('Home Assistant hat keinen gültigen Kalender zurückgegeben.')
+      }
+      void this.triggerSensorRefresh()
+      return res.calendar
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        throw new HAClientError(
+          'Kalender-Erstellung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
+          undefined,
+          'Installiere oder aktualisiere die SchichtPlan Home Assistant Integration über HACS.',
+        )
+      }
+      throw err
+    }
+  }
+
+  async deleteCalendar(entityId: string): Promise<void> {
+    try {
+      await this.wsClient.sendCommand({
+        type: 'schichtplan/delete_calendar',
+        entity_id: entityId,
+      })
+      void this.triggerSensorRefresh()
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        throw new HAClientError(
+          'Kalender-Löschung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
+          undefined,
+          'Installiere oder aktualisiere die SchichtPlan Home Assistant Integration über HACS.',
+        )
+      }
+      throw err
+    }
   }
 
   close(): void {

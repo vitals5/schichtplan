@@ -422,6 +422,45 @@ class SchichtPlanStore:
         await self._store.async_save(self._config)
         return deepcopy(self._config)
 
+    async def async_ensure_calendars_tracked(
+        self, entry: ConfigEntry, calendar_ids: list[str]
+    ) -> dict[str, Any]:
+        """Add newly created calendar entities as persons in store if not yet mapped."""
+        if self._config is None:
+            await self.async_load(entry)
+        assert self._config is not None
+
+        cfg = deepcopy(self._config)
+        existing_persons: list[dict[str, Any]] = list(cfg.get("persons", []))
+        existing_cals = {
+            p.get("calendarEntityId")
+            for p in existing_persons
+            if isinstance(p, dict) and p.get("calendarEntityId")
+        }
+        missing = [c for c in calendar_ids if c.startswith("calendar.") and c not in existing_cals]
+        if not missing:
+            return cfg
+
+        additions = _build_persons_from_entry(self._hass, missing, [])
+        existing_ids = {str(p.get("id")) for p in existing_persons if isinstance(p, dict)}
+        start_color_idx = len(existing_persons)
+        for offset, add_person in enumerate(additions):
+            pid = add_person["id"]
+            if pid in existing_ids:
+                pid = _slug_id(add_person["calendarEntityId"], existing_ids)
+            else:
+                existing_ids.add(pid)
+            add_person["id"] = pid
+            add_person["color"] = PERSON_COLOR_SWATCHES[
+                (start_color_idx + offset) % len(PERSON_COLOR_SWATCHES)
+            ]
+            existing_persons.append(add_person)
+
+        cfg["persons"] = existing_persons
+        self._config = cfg
+        await self._store.async_save(self._config)
+        return deepcopy(self._config)
+
     async def async_save(self, next_config: dict[str, Any]) -> dict[str, Any]:
         """Persist updated configuration coming from the Sidebar Panel / WebSocket API."""
         sanitized = deepcopy(next_config)

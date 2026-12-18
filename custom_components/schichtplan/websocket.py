@@ -1,4 +1,4 @@
-"""WebSocket API commands for the embedded SchichtPlan sidebar panel."""
+"""WebSocket API commands for the embedded SchichtPlan sidebar panel and external PWA."""
 
 from __future__ import annotations
 
@@ -33,6 +33,9 @@ def async_register_websocket_handlers(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_save_config)
     websocket_api.async_register_command(hass, ws_get_status)
     websocket_api.async_register_command(hass, ws_refresh)
+    websocket_api.async_register_command(hass, ws_list_calendars)
+    websocket_api.async_register_command(hass, ws_create_calendar)
+    websocket_api.async_register_command(hass, ws_delete_calendar)
     hass.data[_WS_REGISTERED_KEY] = True
 
 
@@ -117,7 +120,7 @@ async def ws_refresh(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Immediately re-query local_calendar events and re-evaluate presence sensors."""
+    """Immediately re-query calendar events and re-evaluate presence sensors."""
     entry = _get_loaded_entry(hass)
     if entry is None:
         connection.send_error(msg["id"], "not_loaded", "SchichtPlan integration not loaded")
@@ -130,3 +133,89 @@ async def ws_refresh(
         msg["id"],
         {"status": data.to_dict() if data is not None else None},
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "schichtplan/list_calendars"})
+@websocket_api.async_response
+async def ws_list_calendars(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List calendars created and managed directly by SchichtPlan."""
+    entry = _get_loaded_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "SchichtPlan integration not loaded")
+        return
+
+    manager = entry.runtime_data.calendar_manager
+    connection.send_result(msg["id"], {"calendars": manager.list_calendars()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "schichtplan/create_calendar",
+        vol.Required("name"): str,
+        vol.Optional("color"): vol.Any(str, None),
+    }
+)
+@websocket_api.async_response
+async def ws_create_calendar(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create a new writable Home Assistant calendar managed by SchichtPlan."""
+    entry = _get_loaded_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "SchichtPlan integration not loaded")
+        return
+
+    manager = entry.runtime_data.calendar_manager
+    coordinator = entry.runtime_data.coordinator
+    try:
+        created = await manager.async_create_calendar(msg["name"], msg.get("color"))
+    except (ValueError, RuntimeError) as err:
+        connection.send_error(msg["id"], "calendar_error", str(err))
+        return
+
+    await coordinator.async_refresh_listeners_and_data()
+    connection.send_result(msg["id"], {"calendar": created})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "schichtplan/delete_calendar",
+        vol.Optional("entity_id"): str,
+        vol.Optional("calendar_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_delete_calendar(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a calendar managed by SchichtPlan."""
+    entry = _get_loaded_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "SchichtPlan integration not loaded")
+        return
+
+    identifier = msg.get("entity_id") or msg.get("calendar_id") or ""
+    if not str(identifier).strip():
+        connection.send_error(
+            msg["id"], "invalid_format", "Bitte entity_id oder calendar_id angeben."
+        )
+        return
+
+    manager = entry.runtime_data.calendar_manager
+    coordinator = entry.runtime_data.coordinator
+    try:
+        result = await manager.async_delete_calendar(str(identifier))
+    except (ValueError, RuntimeError) as err:
+        connection.send_error(msg["id"], "calendar_error", str(err))
+        return
+
+    await coordinator.async_refresh_listeners_and_data()
+    connection.send_result(msg["id"], result)

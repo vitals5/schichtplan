@@ -128,6 +128,10 @@ class SchichtPlanPanel extends HTMLElement {
     }
   }
 
+  get hass() {
+    return this._hass;
+  }
+
   set hass(hass) {
     const wasReady = Boolean(this._hass);
     this._hass = hass;
@@ -140,9 +144,17 @@ class SchichtPlanPanel extends HTMLElement {
     this._notifySubscribers();
   }
 
+  get narrow() {
+    return this._narrow;
+  }
+
   set narrow(narrow) {
     this._narrow = Boolean(narrow);
     this._notifySubscribers();
+  }
+
+  get panel() {
+    return this._panel;
   }
 
   set panel(panel) {
@@ -340,7 +352,7 @@ class SchichtPlanPanel extends HTMLElement {
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.4.0";
+    const version = cfg.version || "1.5.0";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {

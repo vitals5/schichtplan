@@ -37,6 +37,7 @@ import type {
   HAConnectionTestResult,
   HADiscoveredEntity,
   HouseholdPerson,
+  ManagedCalendarInfo,
   OverlayCalendarConfig,
   OverlayEvent,
   RotationPattern,
@@ -98,6 +99,10 @@ interface AppContextValue {
   isHAPanel: boolean
   haPanelNarrow: boolean
   theme: ThemePreference
+  managedCalendars: ManagedCalendarInfo[]
+  canCreateCalendars: boolean
+  createCalendar: (name: string, color?: string) => Promise<ManagedCalendarInfo | null>
+  deleteManagedCalendar: (entityId: string) => Promise<boolean>
   resolvedDark: boolean
   activeTab: AppTab
   viewMode: PlannerViewMode
@@ -386,6 +391,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
   const [discoveredCalendars, setDiscoveredCalendars] = useState<HADiscoveredEntity[]>([])
+  const [managedCalendars, setManagedCalendars] = useState<ManagedCalendarInfo[]>([])
   const [discoveredPersons, setDiscoveredPersons] = useState<HADiscoveredEntity[]>([])
   const [realPersonStates, setRealPersonStates] = useState<Record<string, string>>({})
   const [haLiveSensors, setHaLiveSensors] = useState<Stage2HASensorStates | null>(null)
@@ -646,10 +652,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const testConnectionAndDiscover = useCallback(
     async (overrideConn?: HAConnectionConfig): Promise<HAConnectionTestResult> => {
       const backend = getBackend(overrideConn)
-      const res = await backend.testConnection()
+      const [res, managed] = await Promise.all([
+        backend.testConnection(),
+        backend.listManagedCalendars
+          ? backend.listManagedCalendars().catch(() => [] as ManagedCalendarInfo[])
+          : Promise.resolve([] as ManagedCalendarInfo[]),
+      ])
       if (res.ok) {
-        setDiscoveredCalendars(res.calendars)
+        const seen = new Set(res.calendars.map((c) => c.entityId))
+        const mergedCalendars = [...res.calendars]
+        for (const item of managed) {
+          if (!seen.has(item.entityId)) {
+            seen.add(item.entityId)
+            mergedCalendars.push({
+              entityId: item.entityId,
+              domain: 'calendar',
+              friendlyName: item.name,
+              state: 'off',
+              supportedFeatures: item.supportedFeatures ?? 7,
+            })
+          }
+        }
+        setDiscoveredCalendars(mergedCalendars)
         setDiscoveredPersons(res.persons)
+        setManagedCalendars(managed)
+        return { ...res, calendars: mergedCalendars }
       }
       return res
     },
@@ -683,6 +710,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBackendReady(true)
       setSyncStatus('offline')
       setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
+      setManagedCalendars([])
       return
     }
 
@@ -691,6 +719,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setOverlayEvents([])
       setRealPersonStates({})
       setHaLiveSensors(null)
+      setManagedCalendars([])
     }
     prevConnModeRef.current = connection.mode
 
@@ -837,11 +866,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ])
 
   const syncNow = useCallback(
-    async (options?: { showToast?: boolean }) => {
+    async (options?: { showToast?: boolean; refreshDiscovery?: boolean }) => {
       if (syncInFlightRef.current) {
         return syncInFlightRef.current
       }
       const run = (async () => {
+        if (options?.refreshDiscovery) {
+          await testConnectionAndDiscover().catch(() => undefined)
+        } else {
+          const backend = getBackend()
+          if (backend.listManagedCalendars) {
+            try {
+              const nextManaged = await backend.listManagedCalendars()
+              setManagedCalendars(nextManaged)
+            } catch {
+              // Non-fatal on transient offline state
+            }
+          }
+        }
         if (
           isHAConfigured &&
           backendReady &&
@@ -887,6 +929,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getBackend,
       isHAConfigured,
       refreshCalendars,
+      testConnectionAndDiscover,
     ],
   )
 
@@ -894,8 +937,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   syncNowRef.current = syncNow
   const refreshCalendarsRef = useRef(refreshCalendars)
   refreshCalendarsRef.current = refreshCalendars
+  const testConnectionAndDiscoverRef = useRef(testConnectionAndDiscover)
+  testConnectionAndDiscoverRef.current = testConnectionAndDiscover
 
-  // Live Home Assistant push subscriptions (config updates + calendar/person state changes)
+  // Live Home Assistant push subscriptions (config updates + calendar registry + entity state changes)
   useEffect(() => {
     if (
       !isHAConfigured ||
@@ -909,6 +954,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     let disposed = false
     let configTimer: number | null = null
+    let calendarsTimer: number | null = null
     let stateTimer: number | null = null
     const unsubs: Array<() => void> = []
 
@@ -916,6 +962,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (configTimer !== null) window.clearTimeout(configTimer)
       configTimer = window.setTimeout(() => {
         void syncNowRef.current()
+      }, 350)
+    }
+
+    const scheduleCalendarsRefresh = () => {
+      if (calendarsTimer !== null) window.clearTimeout(calendarsTimer)
+      calendarsTimer = window.setTimeout(() => {
+        void testConnectionAndDiscoverRef
+          .current()
+          .catch(() => undefined)
+          .then(() => refreshCalendarsRef.current())
       }, 350)
     }
 
@@ -931,6 +987,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void backend
       .subscribeEvents('schichtplan_config_updated', () => {
         scheduleConfigSync()
+      })
+      .then((unsub) => {
+        if (disposed) {
+          unsub()
+        } else {
+          unsubs.push(unsub)
+        }
+      })
+      .catch(() => undefined)
+
+    void backend
+      .subscribeEvents('schichtplan_calendars_updated', () => {
+        scheduleCalendarsRefresh()
       })
       .then((unsub) => {
         if (disposed) {
@@ -960,6 +1029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       disposed = true
       if (configTimer !== null) window.clearTimeout(configTimer)
+      if (calendarsTimer !== null) window.clearTimeout(calendarsTimer)
       if (stateTimer !== null) window.clearTimeout(stateTimer)
       while (unsubs.length > 0) {
         const fn = unsubs.pop()
@@ -1661,6 +1731,106 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [addToast, getBackend, refreshCalendars],
   )
 
+  const canCreateCalendars = useMemo(() => {
+    const backend = getBackend()
+    return typeof backend.createCalendar === 'function'
+  }, [getBackend])
+
+  const createCalendar = useCallback(
+    async (name: string, color?: string): Promise<ManagedCalendarInfo | null> => {
+      const cleanName = name.trim()
+      if (!cleanName) {
+        addToast('error', 'Bitte einen Kalendernamen eingeben.')
+        return null
+      }
+      const backend = getBackend()
+      if (!backend.createCalendar) {
+        addToast('error', 'Dieses Backend unterstützt keine Kalender-Erstellung.')
+        return null
+      }
+      setSyncStatus('syncing')
+      setSyncError(null)
+      try {
+        const created = await backend.createCalendar(cleanName, color)
+        setManagedCalendars((prev) => [
+          ...prev.filter((c) => c.entityId !== created.entityId),
+          created,
+        ])
+        setDiscoveredCalendars((prev) => {
+          if (prev.some((c) => c.entityId === created.entityId)) return prev
+          return [
+            ...prev,
+            {
+              entityId: created.entityId,
+              domain: 'calendar',
+              friendlyName: created.name,
+              state: 'off',
+              supportedFeatures: created.supportedFeatures ?? 7,
+            },
+          ]
+        })
+        setEventsByCalendar((prev) =>
+          prev[created.entityId] ? prev : { ...prev, [created.entityId]: [] },
+        )
+        setSyncStatus('synced')
+        addToast('success', `Kalender „${created.name}“ (${created.entityId}) angelegt.`)
+        void testConnectionAndDiscover().catch(() => undefined)
+        return created
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Kalender konnte nicht angelegt werden.'
+        setSyncStatus('error')
+        setSyncError(msg)
+        addToast('error', msg)
+        return null
+      }
+    },
+    [addToast, getBackend, testConnectionAndDiscover],
+  )
+
+  const deleteManagedCalendar = useCallback(
+    async (entityId: string): Promise<boolean> => {
+      const clean = entityId.trim()
+      if (!clean) return false
+      const backend = getBackend()
+      if (!backend.deleteCalendar) {
+        addToast('error', 'Dieses Backend unterstützt keine Kalender-Löschung.')
+        return false
+      }
+      setSyncStatus('syncing')
+      setSyncError(null)
+      try {
+        await backend.deleteCalendar(clean)
+        setManagedCalendars((prev) =>
+          prev.filter((c) => c.entityId !== clean && c.id !== clean),
+        )
+        setDiscoveredCalendars((prev) => prev.filter((c) => c.entityId !== clean))
+        setEventsByCalendar((prev) => {
+          const next = { ...prev }
+          delete next[clean]
+          return next
+        })
+        setConfig((prev) => ({
+          ...prev,
+          persons: prev.persons.map((p) =>
+            p.calendarEntityId === clean ? { ...p, calendarEntityId: '' } : p,
+          ),
+          overlays: prev.overlays.filter((o) => o.entityId !== clean),
+        }))
+        setSyncStatus('synced')
+        addToast('info', `Kalender ${clean} gelöscht.`)
+        void testConnectionAndDiscover().catch(() => undefined)
+        return true
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Kalender konnte nicht gelöscht werden.'
+        setSyncStatus('error')
+        setSyncError(msg)
+        addToast('error', msg)
+        return false
+      }
+    },
+    [addToast, getBackend, testConnectionAndDiscover],
+  )
+
   // Config CRUD
   const upsertProfile = useCallback((profile: ShiftProfile) => {
     setConfig((prev) => {
@@ -1778,6 +1948,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isHAPanel,
     haPanelNarrow,
     theme,
+    managedCalendars,
+    canCreateCalendars,
+    createCalendar,
+    deleteManagedCalendar,
     resolvedDark,
     activeTab,
     viewMode,

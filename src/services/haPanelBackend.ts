@@ -2,6 +2,7 @@ import type {
   AppConfig,
   HAConnectionTestResult,
   HADiscoveredEntity,
+  ManagedCalendarInfo,
   RawHACalendarEvent,
   Stage2HASensorStates,
 } from '../types'
@@ -13,6 +14,33 @@ import type {
   WriteEventInput,
 } from './backendTypes'
 import type { HAPanelBridge, HAPanelRawState } from './haPanelBridge'
+
+function isUnknownCommandError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const candidate = err as { code?: unknown; message?: unknown }
+  if (candidate.code === 'unknown_command') return true
+  if (typeof candidate.message === 'string') {
+    const lower = candidate.message.toLowerCase()
+    return lower.includes('unknown_command') || lower.includes('unknown command')
+  }
+  return false
+}
+
+function toPanelError(err: unknown, fallback: string): Error {
+  if (err instanceof Error && err.message) {
+    return err
+  }
+  if (err && typeof err === 'object') {
+    const msg = (err as { message?: unknown }).message
+    if (typeof msg === 'string' && msg.trim()) {
+      return new Error(msg.trim())
+    }
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return new Error(err.trim())
+  }
+  return new Error(fallback)
+}
 
 interface HAPanelStatusWSResponse {
   status?: {
@@ -359,5 +387,61 @@ export class HAPanelBackend implements CalendarBackend {
       type: 'schichtplan/save_config',
       config: config as unknown as Record<string, unknown>,
     })
+  }
+
+  async listManagedCalendars(): Promise<ManagedCalendarInfo[]> {
+    await this.bridge.waitForHass()
+    try {
+      const res = await this.bridge.callWS<{ calendars?: ManagedCalendarInfo[] }>({
+        type: 'schichtplan/list_calendars',
+      })
+      return Array.isArray(res?.calendars) ? res.calendars : []
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        return []
+      }
+      throw err
+    }
+  }
+
+  async createCalendar(name: string, color?: string): Promise<ManagedCalendarInfo> {
+    await this.bridge.waitForHass()
+    try {
+      const res = await this.bridge.callWS<{ calendar?: ManagedCalendarInfo }>({
+        type: 'schichtplan/create_calendar',
+        name,
+        ...(color ? { color } : {}),
+      })
+      if (!res?.calendar?.entityId) {
+        throw new Error('Home Assistant hat keinen gültigen Kalender zurückgegeben.')
+      }
+      void this.triggerSensorRefresh()
+      return res.calendar
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        throw new Error(
+          'Kalender-Erstellung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0). Bitte Integration in HACS/HA aktualisieren.',
+        )
+      }
+      throw toPanelError(err, 'Kalender konnte nicht angelegt werden.')
+    }
+  }
+
+  async deleteCalendar(entityId: string): Promise<void> {
+    await this.bridge.waitForHass()
+    try {
+      await this.bridge.callWS({
+        type: 'schichtplan/delete_calendar',
+        entity_id: entityId,
+      })
+      void this.triggerSensorRefresh()
+    } catch (err) {
+      if (isUnknownCommandError(err)) {
+        throw new Error(
+          'Kalender-Löschung erfordert die SchichtPlan Home Assistant Integration (ab v1.5.0).',
+        )
+      }
+      throw toPanelError(err, 'Kalender konnte nicht gelöscht werden.')
+    }
   }
 }

@@ -3,9 +3,10 @@
     "step": {
       "user": {
         "title": "SchichtPlan einrichten",
-        "description": "Wähle deine Schicht-Kalender und optional die zugehörigen Personen für die Echtzeit-Anwesenheitslogik.",
+        "description": "Wähle vorhandene Schicht-Kalender oder lege direkt neue SchichtPlan-Kalender an und ordne optional Personen zu.",
         "data": {
-          "calendars": "Schicht-Kalender (calendar.*)",
+          "calendars": "Bestehende Schicht-Kalender (calendar.*)",
+          "create_calendars": "Neue Kalender direkt anlegen (kommagetrennt, optional)",
           "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
           "min_setback_duration_min": "Min. Abwesenheitsdauer (Min.)",
           "preheat_lead_min": "Vorlaufzeit vor Rückkehr (Min.)",
@@ -15,7 +16,8 @@
           "sidebar_title": "Titel in der Seitenleiste"
         },
         "data_description": {
-          "calendars": "Alle local_calendar-Entitäten des Haushalts. Zusätzliche Zuordnungen lassen sich jederzeit direkt in der Seitenleiste anpassen.",
+          "calendars": "Alle vorhandenen calendar.*-Entitäten des Haushalts. Weitere Kalender lassen sich auch direkt in der App anlegen.",
+          "create_calendars": "Beispiel: \"Schicht Viktor, Schicht Anna\" – erstellt sofort neue Home-Assistant-Kalender und ordnet sie zu.",
           "persons": "Reale Anwesenheit (home) überstimmt den geplanten Status sofort.",
           "min_setback_duration_min": "Kürzere Leerphasen gelten noch als anwesend (Schutz vor kurzem Umschalten).",
           "preheat_lead_min": "Wechselt so viele Minuten vor der geplanten Rückkehr auf den Status Rueckkehr_bald."
@@ -33,6 +35,7 @@
         "description": "Kalender, Personen und Schwellenwerte für die Präsenz-Logik anpassen.",
         "data": {
           "calendars": "Schicht-Kalender (calendar.*)",
+          "create_calendars": "Weitere Kalender direkt anlegen (kommagetrennt, optional)",
           "persons": "Personen für Echtzeit-Anwesenheit (person.*)",
           "min_setback_duration_min": "Min. Abwesenheitsdauer (Min.)",
           "preheat_lead_min": "Vorlaufzeit vor Rückkehr (Min.)",
@@ -40,6 +43,35 @@
           "forecast_horizon_hours": "Prognose-Horizont (Std.)",
           "show_sidebar": "SchichtPlan in der Home Assistant Seitenleiste anzeigen",
           "sidebar_title": "Titel in der Seitenleiste"
+        },
+        "data_description": {
+          "create_calendars": "Beispiel: \"Schicht Max\" – erstellt sofort neue Home-Assistant-Kalender."
+        }
+      }
+    }
+  },
+  "services": {
+    "create_calendar": {
+      "name": "Kalender anlegen",
+      "description": "Legt einen neuen beschreibbaren SchichtPlan-Kalender in Home Assistant an.",
+      "fields": {
+        "name": {
+          "name": "Kalendername",
+          "description": "Anzeigename des neuen Kalenders (z. B. \"Schicht Viktor\")."
+        },
+        "color": {
+          "name": "Farbe",
+          "description": "Optionaler Hex-Farbcode (z. B. \"#2563EB\")."
+        }
+      }
+    },
+    "delete_calendar": {
+      "name": "Kalender löschen",
+      "description": "Entfernt einen von SchichtPlan angelegten Kalender aus Home Assistant.",
+      "fields": {
+        "entity_id": {
+          "name": "Kalender-Entität",
+          "description": "Entitäts-ID des zu löschenden Kalenders (z. B. calendar.schicht_viktor)."
         }
       }
     }

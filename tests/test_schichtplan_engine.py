@@ -361,9 +361,111 @@ class SchichtPlanPackagingTests(unittest.TestCase):
 
     def test_python_files_compile(self) -> None:
         py_files = sorted(COMP_DIR.glob("*.py"))
-        self.assertGreaterEqual(len(py_files), 8)
+        self.assertGreaterEqual(len(py_files), 10)
         for path in py_files:
             py_compile.compile(str(path), doraise=True)
+
+    def test_services_yaml_exists(self) -> None:
+        services_text = (COMP_DIR / "services.yaml").read_text(encoding="utf-8")
+        self.assertIn("create_calendar:", services_text)
+        self.assertIn("delete_calendar:", services_text)
+
+
+def _load_calendar_store_module():
+    spec = importlib.util.spec_from_file_location(
+        "custom_components.schichtplan.calendar_store", COMP_DIR / "calendar_store.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["custom_components.schichtplan.calendar_store"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CALENDAR_STORE = _load_calendar_store_module()
+
+
+class SchichtPlanCalendarModelTests(unittest.TestCase):
+    def test_slugify_and_csv_parsing(self) -> None:
+        self.assertEqual(
+            CALENDAR_STORE.slugify_calendar_name("Schicht Jürgen-Müller"),
+            "schicht_juergen_mueller",
+        )
+        self.assertEqual(CALENDAR_STORE.slugify_calendar_name("   "), "kalender")
+        self.assertEqual(
+            CALENDAR_STORE.parse_calendar_names_csv("Schicht Viktor, schicht viktor\nSchicht Anna"),
+            ["Schicht Viktor", "Schicht Anna"],
+        )
+
+    def test_calendar_and_event_crud_and_range_filtering(self) -> None:
+        model = CALENDAR_STORE.CalendarDataModel()
+        cal1 = model.create_calendar("Schicht Viktor", "#2563EB")
+        self.assertEqual(cal1["entity_id"], "calendar.schicht_viktor")
+        cal_dup = model.create_calendar("Schicht Viktor")
+        self.assertEqual(cal_dup["entity_id"], "calendar.schicht_viktor_2")
+
+        # Create timed night shift & single all-day event
+        night_ev = model.create_event(
+            cal1["id"],
+            {
+                "summary": "N - Nachtschicht",
+                "dtstart": "2026-12-20T22:00:00+01:00",
+                "dtend": "2026-12-21T06:00:00+01:00",
+                "description": '{"schema":1}',
+            },
+            BERLIN,
+        )
+        all_day_ev = model.create_event(
+            cal1["id"],
+            {
+                "summary": "U - Urlaub",
+                "dtstart": "2026-12-22",
+                "dtend": "2026-12-22",  # must expand to 2026-12-23 exclusive
+            },
+            BERLIN,
+        )
+        self.assertFalse(night_ev["all_day"])
+        self.assertTrue(all_day_ev["all_day"])
+        self.assertEqual(all_day_ev["end"], "2026-12-23")
+
+        # Update event summary and bounds
+        updated = model.update_event(
+            cal1["id"],
+            night_ev["uid"],
+            {
+                "summary": "S - Spätschicht",
+                "dtstart": "2026-12-20T14:00:00+01:00",
+                "dtend": "2026-12-20T22:00:00+01:00",
+            },
+            BERLIN,
+        )
+        self.assertEqual(updated["summary"], "S - Spätschicht")
+
+        # Range query only matching 2026-12-21..2026-12-22
+        in_range = CALENDAR_STORE.filter_events_in_range(
+            model.get_events_list(cal1["id"]),
+            datetime(2026, 12, 22, 0, 0, tzinfo=BERLIN),
+            datetime(2026, 12, 23, 0, 0, tzinfo=BERLIN),
+            BERLIN,
+        )
+        self.assertEqual([e["summary"] for e in in_range], ["U - Urlaub"])
+
+        # Current / next event picker
+        nxt = CALENDAR_STORE.pick_current_or_next_event(
+            model.get_events_list(cal1["id"]),
+            datetime(2026, 12, 20, 12, 0, tzinfo=BERLIN),
+            BERLIN,
+        )
+        self.assertIsNotNone(nxt)
+        self.assertEqual(nxt["summary"], "S - Spätschicht")
+
+        # Reload round-trip via to_dict / load_dict
+        reloaded = CALENDAR_STORE.CalendarDataModel(model.to_dict())
+        self.assertEqual(len(reloaded.list_calendars()), 2)
+        self.assertTrue(reloaded.delete_event(cal1["id"], updated["uid"]))
+        removed = reloaded.delete_calendar(cal1["entity_id"])
+        self.assertEqual(removed["id"], cal1["id"])
+        self.assertEqual(len(reloaded.list_calendars()), 1)
 
 
 if __name__ == "__main__":

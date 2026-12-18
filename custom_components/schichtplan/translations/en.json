@@ -3,9 +3,10 @@
     "step": {
       "user": {
         "title": "Set up SchichtPlan",
-        "description": "Select the household shift calendars and optional person entities for real-time occupancy overrides.",
+        "description": "Select existing household calendars or create new SchichtPlan calendars directly, and optionally link person entities.",
         "data": {
-          "calendars": "Shift calendars (calendar.*)",
+          "calendars": "Existing shift calendars (calendar.*)",
+          "create_calendars": "Create new calendars directly (comma-separated, optional)",
           "persons": "Persons for real presence (person.*)",
           "min_setback_duration_min": "Minimum absence duration (min)",
           "preheat_lead_min": "Return lead time before return (min)",
@@ -15,7 +16,8 @@
           "sidebar_title": "Sidebar title"
         },
         "data_description": {
-          "calendars": "All household calendar entities. Detailed person mapping can be customized at any time inside the sidebar panel.",
+          "calendars": "Existing household calendar entities. You can also create additional calendars directly inside the app.",
+          "create_calendars": "Example: \"Schicht Viktor, Schicht Anna\" – immediately creates writable Home Assistant calendars and links them.",
           "persons": "Real presence (home) overrides the planned schedule immediately.",
           "min_setback_duration_min": "Shorter empty gaps still count as present to avoid brief toggling.",
           "preheat_lead_min": "Switches to Rueckkehr_bald this many minutes before planned return."
@@ -33,6 +35,7 @@
         "description": "Adjust tracked calendars, person entities, and presence thresholds.",
         "data": {
           "calendars": "Shift calendars (calendar.*)",
+          "create_calendars": "Create additional calendars directly (comma-separated, optional)",
           "persons": "Persons for real presence (person.*)",
           "min_setback_duration_min": "Minimum absence duration (min)",
           "preheat_lead_min": "Return lead time before return (min)",
@@ -40,6 +43,35 @@
           "forecast_horizon_hours": "Forecast horizon (h)",
           "show_sidebar": "Show SchichtPlan in Home Assistant sidebar",
           "sidebar_title": "Sidebar title"
+        },
+        "data_description": {
+          "create_calendars": "Example: \"Schicht Max\" – immediately creates writable Home Assistant calendars."
+        }
+      }
+    }
+  },
+  "services": {
+    "create_calendar": {
+      "name": "Create calendar",
+      "description": "Creates a new writable SchichtPlan calendar in Home Assistant.",
+      "fields": {
+        "name": {
+          "name": "Calendar name",
+          "description": "Display name for the new calendar (e.g. \"Schicht Viktor\")."
+        },
+        "color": {
+          "name": "Color",
+          "description": "Optional hex color code (e.g. \"#2563EB\")."
+        }
+      }
+    },
+    "delete_calendar": {
+      "name": "Delete calendar",
+      "description": "Removes a calendar created by SchichtPlan from Home Assistant.",
+      "fields": {
+        "entity_id": {
+          "name": "Calendar entity",
+          "description": "Entity ID of the calendar to remove (e.g. calendar.schicht_viktor)."
         }
       }
     }

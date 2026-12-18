@@ -244,3 +244,13 @@ export interface Stage2PresenceSnapshot {
   personPresences: PersonLivePresence[]
   haLiveSensors?: Stage2HASensorStates | null
 }
+
+export interface ManagedCalendarInfo {
+  id: string
+  entityId: string
+  name: string
+  color?: string
+  managed: boolean
+  supportedFeatures?: number
+}
+

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "schichtplan"
-VERSION: Final = "1.4.0"
+VERSION: Final = "1.5.0"
 
 STATIC_URL_PATH: Final = "/schichtplan_static"
 PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
@@ -13,11 +13,19 @@ PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
 STORAGE_KEY: Final = "schichtplan.config"
 STORAGE_VERSION: Final = 1
 
+CALENDARS_STORAGE_KEY: Final = "schichtplan.calendars"
+CALENDARS_STORAGE_VERSION: Final = 1
+
 EVENT_CONFIG_UPDATED: Final = f"{DOMAIN}_config_updated"
+EVENT_CALENDARS_UPDATED: Final = f"{DOMAIN}_calendars_updated"
 
 CONFIG_SENTINEL_SUMMARY: Final = "__SCHICHTPLAN_PWA_CONFIG__"
 
+SERVICE_CREATE_CALENDAR: Final = "create_calendar"
+SERVICE_DELETE_CALENDAR: Final = "delete_calendar"
+
 CONF_CALENDARS: Final = "calendars"
+CONF_CREATE_CALENDARS: Final = "create_calendars"
 CONF_PERSONS: Final = "persons"
 CONF_MIN_SETBACK_MIN: Final = "min_setback_duration_min"
 CONF_PREHEAT_LEAD_MIN: Final = "preheat_lead_min"

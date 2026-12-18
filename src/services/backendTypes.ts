@@ -2,6 +2,7 @@ import type {
   AppConfig,
   HAConnectionTestResult,
   HADiscoveredEntity,
+  ManagedCalendarInfo,
   RawHACalendarEvent,
   Stage2HASensorStates,
 } from '../types'
@@ -50,6 +51,9 @@ export interface CalendarBackend {
   deleteEvent(entityId: string, existing: ExistingEventRef): Promise<void>
   loadRemoteConfig(configEntityId: string): Promise<AppConfig | null>
   saveRemoteConfig(configEntityId: string, config: AppConfig): Promise<void>
+  listManagedCalendars?(): Promise<ManagedCalendarInfo[]>
+  createCalendar?(name: string, color?: string): Promise<ManagedCalendarInfo>
+  deleteCalendar?(entityId: string): Promise<void>
   subscribeEvents?(eventType: string, cb: (event: unknown) => void): Promise<() => void>
   triggerRefresh?(): Promise<void>
 }
