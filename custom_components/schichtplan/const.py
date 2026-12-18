@@ -5,13 +5,15 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "schichtplan"
-VERSION: Final = "1.1.0"
+VERSION: Final = "1.2.0"
 
 STATIC_URL_PATH: Final = "/schichtplan_static"
 PANEL_WEBCOMPONENT: Final = "schichtplan-panel"
 
 STORAGE_KEY: Final = "schichtplan.config"
 STORAGE_VERSION: Final = 1
+
+EVENT_CONFIG_UPDATED: Final = f"{DOMAIN}_config_updated"
 
 CONFIG_SENTINEL_SUMMARY: Final = "__SCHICHTPLAN_PWA_CONFIG__"
 

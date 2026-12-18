@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultAppConfig } from '../data/defaults'
 import { HAPanelBackend } from '../services/haPanelBackend'
 import type { HAPanelBridge, HAPanelRawState } from '../services/haPanelBridge'
+import { loadStoredConnection, saveStoredConnection } from '../services/storage'
 
 function createMockBridge(options?: {
   failUpdate?: boolean
@@ -166,5 +167,84 @@ describe('HAPanelBackend WebSocket & frontend bridge integration', () => {
     expect(loaded).not.toBeNull()
     expect(loaded!.profiles).toHaveLength(cfg.profiles.length)
     expect(loaded!.persons).toHaveLength(cfg.persons.length)
+  })
+
+  it('forwards subscribeEvents calls to the bridge and cleans up on unsubscribe', async () => {
+    const { bridge } = createMockBridge()
+    const unsubSpy = vi.fn()
+    bridge.subscribeEvents = vi.fn(async (_eventType, callback) => {
+      callback({ event_type: 'schichtplan_config_updated', data: { source: 'websocket' } })
+      return unsubSpy
+    })
+
+    const backend = new HAPanelBackend(bridge)
+    const received: unknown[] = []
+    const unsub = await backend.subscribeEvents('schichtplan_config_updated', (ev) => {
+      received.push(ev)
+    })
+
+    expect(bridge.subscribeEvents).toHaveBeenCalledTimes(1)
+    expect(received).toHaveLength(1)
+
+    unsub()
+    expect(unsubSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('loadStoredConnection auto-HA mode resolution', () => {
+  function stubMemoryStorage(initial: Record<string, string> = {}) {
+    const store = new Map<string, string>(Object.entries(initial))
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      },
+    })
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('automatically selects mode "ha" when baseUrl and accessToken are present unless explicitDemo is true', () => {
+    stubMemoryStorage({
+      schichtplan_ha_connection_v1: JSON.stringify({
+        mode: 'demo',
+        baseUrl: 'https://ha.example.com',
+        accessToken: 'abc-token',
+      }),
+    })
+
+    expect(loadStoredConnection()).toEqual({
+      mode: 'ha',
+      baseUrl: 'https://ha.example.com',
+      accessToken: 'abc-token',
+    })
+  })
+
+  it('keeps mode "demo" when explicitDemo is true or credentials are incomplete', () => {
+    stubMemoryStorage({
+      schichtplan_ha_connection_v1: JSON.stringify({
+        mode: 'demo',
+        baseUrl: 'https://ha.example.com',
+        accessToken: 'abc-token',
+        explicitDemo: true,
+      }),
+    })
+    expect(loadStoredConnection().mode).toBe('demo')
+    expect(loadStoredConnection().explicitDemo).toBe(true)
+
+    saveStoredConnection({
+      mode: 'ha',
+      baseUrl: 'https://ha.example.com',
+      accessToken: '',
+    })
+    expect(loadStoredConnection().mode).toBe('demo')
   })
 })

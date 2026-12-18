@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultAppConfig } from '../data/defaults'
 import { HAClient } from '../services/haClient'
+import { HAWebSocketClient } from '../services/haWebSocket'
 
 class FakeWebSocket {
   readyState = 1
@@ -143,7 +144,9 @@ describe('HAClient REST + WebSocket + Fallback integration', () => {
     expect(wsCalls).toEqual([
       'calendar/event/update',
       'calendar/event/delete',
+      'schichtplan/refresh',
       'calendar/event/create',
+      'schichtplan/refresh',
     ])
   })
 
@@ -197,5 +200,124 @@ describe('HAClient REST + WebSocket + Fallback integration', () => {
     expect(loaded).not.toBeNull()
     expect(loaded!.profiles).toHaveLength(cfg.profiles.length)
     expect(loaded!.persons).toHaveLength(cfg.persons.length)
+  })
+
+  it('prefers schichtplan/save_config and schichtplan/get_config when integration is installed', async () => {
+    const wsCommands: string[] = []
+    let storedConfig: Record<string, unknown> | null = null
+
+    const client = new HAClient({
+      baseUrl: 'https://ha.local:8123',
+      accessToken: 'SUPER-SECRET-TOKEN',
+      fetchFn: (async () => new Response(JSON.stringify([]), { status: 200 })) as typeof fetch,
+      createWebSocket: () =>
+        new FakeWebSocket((msg) => {
+          wsCommands.push(String(msg.type))
+          if (msg.type === 'schichtplan/save_config') {
+            storedConfig = msg.config as Record<string, unknown>
+            return { success: true, result: { config: storedConfig } }
+          }
+          if (msg.type === 'schichtplan/get_config') {
+            return { success: true, result: { config: storedConfig } }
+          }
+          if (String(msg.type).startsWith('calendar/')) {
+            throw new Error('Sentinel calendar fallback should not run when integration WS is available')
+          }
+          return { success: true }
+        }) as unknown as WebSocket,
+    })
+
+    const cfg = createDefaultAppConfig()
+    await client.saveRemoteConfig('', cfg)
+
+    expect(wsCommands).toContain('schichtplan/save_config')
+    expect(storedConfig).not.toBeNull()
+    expect(JSON.stringify(storedConfig)).not.toContain('SUPER-SECRET-TOKEN')
+
+    const loaded = await client.loadRemoteConfig('')
+    expect(wsCommands).toContain('schichtplan/get_config')
+    expect(loaded).not.toBeNull()
+    expect(loaded!.profiles).toHaveLength(cfg.profiles.length)
+    expect(loaded!.persons).toHaveLength(cfg.persons.length)
+  })
+
+  it('triggers schichtplan/refresh over WebSocket after createEvent and deleteEvent', async () => {
+    const wsCommands: string[] = []
+
+    const client = new HAClient({
+      baseUrl: 'https://ha.local:8123',
+      accessToken: 'token',
+      fetchFn: (async () => new Response(JSON.stringify([]), { status: 200 })) as typeof fetch,
+      createWebSocket: () =>
+        new FakeWebSocket((msg) => {
+          wsCommands.push(String(msg.type))
+          return { success: true, result: {} }
+        }) as unknown as WebSocket,
+    })
+
+    await client.createEvent('calendar.schicht_viktor', {
+      summary: 'F - Frühschicht',
+      description: '{"schema":1}',
+      isAllDay: false,
+      startDate: '2026-12-20',
+      endDateInclusive: '2026-12-20',
+      dtstart: '2026-12-20T06:00:00+01:00',
+      dtend: '2026-12-20T14:00:00+01:00',
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(wsCommands).toContain('calendar/event/create')
+    expect(wsCommands).toContain('schichtplan/refresh')
+
+    wsCommands.length = 0
+    await client.deleteEvent('calendar.schicht_viktor', {
+      uid: 'uid-123',
+      rawStart: '2026-12-20T06:00:00+01:00',
+      rawEnd: '2026-12-20T14:00:00+01:00',
+      isAllDay: false,
+      summary: 'F - Frühschicht',
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(wsCommands).toContain('calendar/event/delete')
+    expect(wsCommands).toContain('schichtplan/refresh')
+  })
+
+  it('subscribes and unsubscribes to HA bus events via HAWebSocketClient.subscribeEvents', async () => {
+    let activeSocket: FakeWebSocket | null = null
+    const ws = new HAWebSocketClient({
+      baseUrl: 'https://ha.local:8123',
+      accessToken: 'token',
+      createWebSocket: () => {
+        activeSocket = new FakeWebSocket(() => ({ success: true, result: null }))
+        return activeSocket as unknown as WebSocket
+      },
+    })
+
+    const events: unknown[] = []
+    const unsub = await ws.subscribeEvents('schichtplan_config_updated', (ev) => {
+      events.push(ev)
+    })
+
+    const subMsg = activeSocket!.sentMessages.find((m) => m.type === 'subscribe_events')
+    expect(subMsg).toBeDefined()
+    expect(subMsg!.event_type).toBe('schichtplan_config_updated')
+
+    activeSocket!.onmessage?.({
+      data: JSON.stringify({
+        id: subMsg!.id,
+        type: 'event',
+        event: { event_type: 'schichtplan_config_updated', data: { source: 'websocket' } },
+      }),
+    })
+
+    expect(events).toHaveLength(1)
+    expect(events[0]).toEqual({ event_type: 'schichtplan_config_updated', data: { source: 'websocket' } })
+
+    unsub()
+    await new Promise((r) => setTimeout(r, 10))
+    const unsubMsg = activeSocket!.sentMessages.find((m) => m.type === 'unsubscribe_events')
+    expect(unsubMsg).toBeDefined()
+    expect(unsubMsg!.subscription).toBe(subMsg!.id)
+
+    ws.close()
   })
 })

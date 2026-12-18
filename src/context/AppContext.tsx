@@ -7,10 +7,14 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import { createDefaultAppConfig, DEFAULT_HEATING_CONFIG } from '../data/defaults'
+import {
+  createDefaultAppConfig,
+  DEFAULT_HEATING_CONFIG,
+  PERSON_COLOR_SWATCHES,
+} from '../data/defaults'
 import type { CalendarBackend, ExistingEventRef, WriteEventInput } from '../services/backendTypes'
 import { DemoBackend } from '../services/demoBackend'
-import { HAClient } from '../services/haClient'
+import { HAClient, normalizeBaseUrl } from '../services/haClient'
 import { HAPanelBackend } from '../services/haPanelBackend'
 import { getHAPanelBridge } from '../services/haPanelBridge'
 import {
@@ -133,7 +137,9 @@ interface AppContextValue {
   addToast: (kind: ToastItem['kind'], message: string) => void
 
   refreshCalendars: () => Promise<void>
+  syncNow: (options?: { showToast?: boolean }) => Promise<void>
   testConnectionAndDiscover: (overrideConn?: HAConnectionConfig) => Promise<HAConnectionTestResult>
+  connectToHomeAssistant: (baseUrl: string, accessToken: string) => Promise<HAConnectionTestResult>
   updateConnection: (next: HAConnectionConfig) => void
   resetDemoData: () => Promise<void>
 
@@ -188,6 +194,138 @@ function toExistingRef(ev: CalendarShiftEvent): ExistingEventRef {
   }
 }
 
+function serializeComparableConfig(cfg: AppConfig): string {
+  const copy: AppConfig = { ...cfg }
+  delete copy.lastConfigSyncedAt
+  return JSON.stringify(copy)
+}
+
+function resolveConfigSyncEntityId(
+  cfg: AppConfig,
+  calendars: HADiscoveredEntity[],
+): string {
+  const calSet = new Set(calendars.map((c) => c.entityId))
+  if (cfg.configSyncEntityId && (calSet.size === 0 || calSet.has(cfg.configSyncEntityId))) {
+    return cfg.configSyncEntityId
+  }
+  const firstPersonCal = cfg.persons.find(
+    (p) => p.calendarEntityId && (calSet.size === 0 || calSet.has(p.calendarEntityId)),
+  )?.calendarEntityId
+  if (firstPersonCal) return firstPersonCal
+  const writable = calendars.find(
+    (c) => c.supportedFeatures === undefined || (c.supportedFeatures & 1) !== 0,
+  )
+  return (
+    writable?.entityId ||
+    calendars[0]?.entityId ||
+    cfg.configSyncEntityId ||
+    cfg.persons[0]?.calendarEntityId ||
+    ''
+  )
+}
+
+function deriveDisplayName(entity: HADiscoveredEntity): string {
+  const friendly = entity.friendlyName?.trim()
+  if (friendly) return friendly
+  const slug = entity.entityId.split('.').slice(1).join('.')
+  return (
+    slug
+      .replace(/^schicht_/, '')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase()) || entity.entityId
+  )
+}
+
+function deriveInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase()
+  }
+  const clean = name.replace(/[^A-Za-z0-9ÄÖÜäöü]/g, '')
+  return (clean.slice(0, 2) || 'SP').toUpperCase()
+}
+
+function deriveSlugId(calendarEntityId: string, usedIds: Set<string>): string {
+  const rawSlug = calendarEntityId.split('.').slice(1).join('.')
+  const base =
+    rawSlug
+      .replace(/^schicht_/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'person'
+  let candidate = base
+  let idx = 2
+  while (usedIds.has(candidate)) {
+    candidate = `${base}_${idx}`
+    idx += 1
+  }
+  usedIds.add(candidate)
+  return candidate
+}
+
+function buildPersonsFromDiscoveredCalendars(
+  calendars: HADiscoveredEntity[],
+  persons: HADiscoveredEntity[],
+): HouseholdPerson[] {
+  const writable = calendars.filter(
+    (c) => c.supportedFeatures === undefined || (c.supportedFeatures & 1) !== 0,
+  )
+  const targetCalendars = writable.length > 0 ? writable : calendars
+  const usedIds = new Set<string>()
+  const usedPersons = new Set<string>()
+  const paired = new Map<string, HADiscoveredEntity | undefined>()
+
+  for (const cal of targetCalendars) {
+    const calSlug = cal.entityId
+      .split('.')
+      .slice(1)
+      .join('.')
+      .toLowerCase()
+      .replace(/^schicht_/, '')
+    const calName = deriveDisplayName(cal).toLowerCase()
+    const match = persons.find((p) => {
+      if (usedPersons.has(p.entityId)) return false
+      const pSlug = p.entityId.split('.').slice(1).join('.').toLowerCase()
+      const pName = deriveDisplayName(p).toLowerCase()
+      return (
+        pSlug === calSlug ||
+        pSlug.includes(calSlug) ||
+        calSlug.includes(pSlug) ||
+        (Boolean(pName) && (pName.includes(calName) || calName.includes(pName)))
+      )
+    })
+    if (match) {
+      usedPersons.add(match.entityId)
+      paired.set(cal.entityId, match)
+    }
+  }
+
+  const remaining = persons.filter((p) => !usedPersons.has(p.entityId))
+  for (const cal of targetCalendars) {
+    if (!paired.get(cal.entityId) && remaining.length > 0) {
+      paired.set(cal.entityId, remaining.shift())
+    }
+  }
+
+  return targetCalendars.map((cal, idx) => {
+    const personEntity = paired.get(cal.entityId)
+    const name = personEntity ? deriveDisplayName(personEntity) : deriveDisplayName(cal)
+    return {
+      id: deriveSlugId(cal.entityId, usedIds),
+      name,
+      initials: deriveInitials(name),
+      color: PERSON_COLOR_SWATCHES[idx % PERSON_COLOR_SWATCHES.length],
+      calendarEntityId: cal.entityId,
+      ...(personEntity ? { personEntityId: personEntity.entityId } : {}),
+      defaultCommuteBeforeMin: 25,
+      defaultCommuteAfterMin: 25,
+    }
+  })
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const panelBridge = useMemo(() => getHAPanelBridge(), [])
   const isHAPanel = Boolean(panelBridge)
@@ -203,6 +341,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return loadStoredConnection()
   })
+  const [connectionEpoch, setConnectionEpoch] = useState(0)
   const [theme, setThemeState] = useState<ThemePreference>(() => loadStoredTheme())
   const [haPanelDarkMode, setHaPanelDarkMode] = useState<boolean>(
     () => panelBridge?.getDarkMode() ?? false,
@@ -210,7 +349,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [haPanelNarrow, setHaPanelNarrow] = useState<boolean>(
     () => panelBridge?.isNarrow() ?? false,
   )
-  const [panelReady, setPanelReady] = useState<boolean>(() => !panelBridge)
+  const isHAConfigured =
+    connection.mode === 'ha_panel' ||
+    (connection.mode === 'ha' &&
+      Boolean(connection.baseUrl.trim() && connection.accessToken.trim()))
+  const connectionKey = useMemo(() => {
+    if (connection.mode === 'ha_panel') return 'ha_panel'
+    if (connection.mode === 'demo') return 'demo'
+    return `ha::${normalizeBaseUrl(connection.baseUrl)}::${connection.accessToken.trim()}`
+  }, [connection.accessToken, connection.baseUrl, connection.mode])
+
+  const [backendReady, setBackendReady] = useState<boolean>(
+    () =>
+      !panelBridge &&
+      !(connection.mode === 'ha' && connection.baseUrl.trim() && connection.accessToken.trim()),
+  )
   const [systemDark, setSystemDark] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false
     return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -231,9 +384,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const [eventsByCalendar, setEventsByCalendar] = useState<Record<string, CalendarShiftEvent[]>>(
-    () => loadCachedEvents(),
+    () => (isHAConfigured && !panelBridge ? {} : loadCachedEvents()),
   )
-  const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() => loadCachedOverlays())
+  const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() =>
+    isHAConfigured && !panelBridge ? [] : loadCachedOverlays(),
+  )
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
@@ -253,13 +408,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(id)
   }, [])
 
+  const configRef = useRef<AppConfig>(config)
+  configRef.current = config
+
   const demoBackendRef = useRef<DemoBackend>(new DemoBackend())
   const haClientRef = useRef<HAClient | null>(null)
+  const haClientKeyRef = useRef<string>('')
   const haPanelBackendRef = useRef<HAPanelBackend | null>(
     panelBridge ? new HAPanelBackend(panelBridge) : null,
   )
-  const panelHydratedRef = useRef(false)
-  const lastSavedPanelJsonRef = useRef('')
+  const hydratedKeyRef = useRef<string>('')
+  const lastSavedRemoteJsonRef = useRef<string>('')
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const lastSyncAtMsRef = useRef<number>(0)
+  const syncInFlightRef = useRef<Promise<void> | null>(null)
+  const pendingDiscoveryRef = useRef<{ key: string; result: HAConnectionTestResult } | null>(null)
+  const prevConnModeRef = useRef<HAConnectionConfig['mode']>(connection.mode)
+
+  const trackedEntityIdsRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const ids = new Set<string>([
+      'sensor.schichtplan_presence_status',
+      'sensor.schichtplan_heating_comfort_status',
+      'binary_sensor.schichtplan_house_planned_empty',
+      'binary_sensor.schichtplan_anyone_real_home',
+    ])
+    for (const p of config.persons) {
+      if (p.calendarEntityId) ids.add(p.calendarEntityId)
+      if (p.personEntityId) ids.add(p.personEntityId)
+    }
+    for (const ov of config.overlays) {
+      if (ov.enabled && ov.entityId) ids.add(ov.entityId)
+    }
+    trackedEntityIdsRef.current = ids
+  }, [config.overlays, config.persons])
 
   useEffect(() => {
     if (!panelBridge) return
@@ -324,12 +506,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (target.mode === 'demo') {
         return demoBackendRef.current
       }
+      const clientKey = `${normalizeBaseUrl(target.baseUrl)}::${target.accessToken.trim()}`
+      if (haClientRef.current && haClientKeyRef.current === clientKey) {
+        return haClientRef.current
+      }
       haClientRef.current?.close()
       const client = new HAClient({
         baseUrl: target.baseUrl,
         accessToken: target.accessToken,
       })
       haClientRef.current = client
+      haClientKeyRef.current = clientKey
       return client
     },
     [connection],
@@ -338,6 +525,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     return () => {
       haClientRef.current?.close()
+      haClientKeyRef.current = ''
     }
   }, [])
 
@@ -353,7 +541,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [currentDate])
 
   const refreshCalendars = useCallback(async () => {
-    if (!panelReady) return
+    if (!backendReady) return
     if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
       setSyncStatus('offline')
       setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
@@ -430,8 +618,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Optional Stage-2 sensor lookup failure must not block planner sync
       }
 
+      const nowIso = new Date().toISOString()
+      lastSyncAtMsRef.current = Date.now()
       setSyncStatus('synced')
-      setLastSyncedAt(new Date().toISOString())
+      setLastSyncedAt(nowIso)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Kalender konnten nicht geladen werden'
       setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
@@ -440,6 +630,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [
     activeWindowRange.endIso,
     activeWindowRange.startIso,
+    backendReady,
     config.overlays,
     config.persons,
     config.profiles,
@@ -448,14 +639,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     connection.baseUrl,
     connection.mode,
     getBackend,
-    panelReady,
   ])
 
   useEffect(() => {
     void refreshCalendars()
   }, [refreshCalendars])
 
-  // Discover entities on initial mount in Demo mode or when HA credentials are configured
   const testConnectionAndDiscover = useCallback(
     async (overrideConn?: HAConnectionConfig): Promise<HAConnectionTestResult> => {
       const backend = getBackend(overrideConn)
@@ -470,95 +659,374 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [getBackend],
   )
 
+  // Unified startup & connection-switch hydration (both HA Panel and Standalone HA modes)
   useEffect(() => {
     if (connection.mode === 'demo') {
-      void testConnectionAndDiscover()
+      if (prevConnModeRef.current === 'ha') {
+        haClientRef.current?.close()
+        haClientRef.current = null
+        haClientKeyRef.current = ''
+      }
+      prevConnModeRef.current = 'demo'
+      hydratedKeyRef.current = 'demo'
+      setBackendReady(true)
+      setHaLiveSensors(null)
+      void testConnectionAndDiscover({
+        mode: 'demo',
+        baseUrl: connection.baseUrl,
+        accessToken: connection.accessToken,
+        explicitDemo: true,
+      })
+      return
     }
-  }, [connection.mode, testConnectionAndDiscover])
 
-  // Hydrate central config and discover HA entities when embedded as an HA sidebar panel
-  useEffect(() => {
-    if (!panelBridge || !haPanelBackendRef.current) return
+    if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
+      prevConnModeRef.current = 'ha'
+      hydratedKeyRef.current = ''
+      setBackendReady(true)
+      setSyncStatus('offline')
+      setSyncError('Home Assistant URL oder Access Token fehlt in den Einstellungen.')
+      return
+    }
+
+    if (prevConnModeRef.current === 'demo') {
+      setEventsByCalendar({})
+      setOverlayEvents([])
+      setRealPersonStates({})
+      setHaLiveSensors(null)
+    }
+    prevConnModeRef.current = connection.mode
+
     let cancelled = false
     void (async () => {
+      setBackendReady(false)
+      setSyncStatus('syncing')
+      setSyncError(null)
       try {
-        await panelBridge.waitForHass()
-        const remote = await haPanelBackendRef.current!.loadRemoteConfig('')
+        const backend = getBackend(connection)
+        if (connection.mode === 'ha_panel' && panelBridge) {
+          await panelBridge.waitForHass()
+        }
+
+        const cachedDisc =
+          pendingDiscoveryRef.current?.key === connectionKey
+            ? pendingDiscoveryRef.current.result
+            : null
+        if (cachedDisc) {
+          pendingDiscoveryRef.current = null
+        }
+        const disc = cachedDisc ?? (await testConnectionAndDiscover(connection))
         if (cancelled) return
+
+        if (!disc.ok) {
+          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
+          setSyncError(disc.error ?? 'Verbindung zu Home Assistant fehlgeschlagen.')
+          setBackendReady(true)
+          return
+        }
+
+        const initialSyncTarget = resolveConfigSyncEntityId(configRef.current, disc.calendars)
+        const remote = await backend.loadRemoteConfig(initialSyncTarget)
+        if (cancelled) return
+
         if (remote) {
           const normalized = normalizeAppConfig(remote)
-          lastSavedPanelJsonRef.current = JSON.stringify(normalized)
+          if (!normalized.configSyncEntityId && initialSyncTarget) {
+            normalized.configSyncEntityId = initialSyncTarget
+          }
+          lastSavedRemoteJsonRef.current = serializeComparableConfig(normalized)
           setConfig(normalized)
         } else {
-          lastSavedPanelJsonRef.current = JSON.stringify(config)
+          let initial = normalizeAppConfig(configRef.current)
+          const calIds = new Set(disc.calendars.map((c) => c.entityId))
+          const hasMatchingPerson = initial.persons.some((p) => calIds.has(p.calendarEntityId))
+          if (!hasMatchingPerson && disc.calendars.length > 0) {
+            const seeded = buildPersonsFromDiscoveredCalendars(disc.calendars, disc.persons)
+            if (seeded.length > 0) {
+              initial = { ...initial, persons: seeded }
+            }
+          }
+          if (disc.timeZone) {
+            initial = { ...initial, timeZone: disc.timeZone }
+          }
+          const targetEntity = resolveConfigSyncEntityId(initial, disc.calendars)
+          if (targetEntity) {
+            initial = { ...initial, configSyncEntityId: targetEntity }
+          }
+          try {
+            await backend.saveRemoteConfig(targetEntity, initial)
+            if (cancelled) return
+            lastSavedRemoteJsonRef.current = serializeComparableConfig(initial)
+          } catch {
+            // Defer remote config write until a target calendar exists
+          }
+          setConfig(initial)
         }
-        await testConnectionAndDiscover({
-          mode: 'ha_panel',
-          baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
-          accessToken: '',
-        })
+
+        hydratedKeyRef.current = connectionKey
+        setBackendReady(true)
       } catch (err) {
         if (!cancelled) {
-          addToast(
-            'error',
-            err instanceof Error ? err.message : 'HA Panel-Initialisierung fehlgeschlagen.',
-          )
-        }
-      } finally {
-        if (!cancelled) {
-          panelHydratedRef.current = true
-          setPanelReady(true)
+          const msg =
+            err instanceof Error ? err.message : 'Home-Assistant-Initialisierung fehlgeschlagen.'
+          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
+          setSyncError(msg)
+          addToast('error', msg)
+          setBackendReady(true)
         }
       }
     })()
+
     return () => {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelBridge])
+  }, [connectionKey, connectionEpoch])
 
-  // Auto-save configuration changes to Home Assistant .storage in Panel mode
+  // Immediate auto-save of configuration changes directly to Home Assistant
   useEffect(() => {
-    if (!isHAPanel || !panelReady || !panelHydratedRef.current || !haPanelBackendRef.current) {
+    if (
+      !isHAConfigured ||
+      !backendReady ||
+      hydratedKeyRef.current !== connectionKey
+    ) {
       return
     }
-    const serialized = JSON.stringify(config)
-    if (serialized === lastSavedPanelJsonRef.current) return
+    const comparable = serializeComparableConfig(config)
+    if (comparable === lastSavedRemoteJsonRef.current) return
 
+    const targetEntity = resolveConfigSyncEntityId(config, discoveredCalendars)
+    const snapshot = config
     const timer = window.setTimeout(() => {
-      void haPanelBackendRef.current
-        ?.saveRemoteConfig('', config)
-        .then(() => {
-          lastSavedPanelJsonRef.current = serialized
+      const backend = getBackend()
+      saveQueueRef.current = saveQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          setSyncStatus('syncing')
+          setSyncError(null)
+          try {
+            const syncedAt = new Date().toISOString()
+            const nextToSave: AppConfig = {
+              ...snapshot,
+              ...(targetEntity ? { configSyncEntityId: targetEntity } : {}),
+              lastConfigSyncedAt: syncedAt,
+            }
+            await backend.saveRemoteConfig(targetEntity, nextToSave)
+            lastSavedRemoteJsonRef.current = comparable
+            lastSyncAtMsRef.current = Date.now()
+            setLastSyncedAt(syncedAt)
+            setSyncStatus('synced')
+          } catch (err) {
+            const msg =
+              err instanceof Error
+                ? `Konfiguration konnte nicht in HA gespeichert werden: ${err.message}`
+                : 'Speichern in HA fehlgeschlagen.'
+            setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
+            setSyncError(msg)
+            addToast('error', msg)
+          }
         })
-        .catch((err) => {
-          addToast(
-            'error',
-            err instanceof Error
-              ? `Konfiguration konnte nicht in HA gespeichert werden: ${err.message}`
-              : 'Speichern in HA fehlgeschlagen.',
-          )
-        })
-    }, 600)
+    }, 120)
 
     return () => window.clearTimeout(timer)
-  }, [addToast, config, isHAPanel, panelReady])
+  }, [
+    addToast,
+    backendReady,
+    config,
+    connectionKey,
+    discoveredCalendars,
+    getBackend,
+    isHAConfigured,
+  ])
+
+  const syncNow = useCallback(
+    async (options?: { showToast?: boolean }) => {
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current
+      }
+      const run = (async () => {
+        if (
+          isHAConfigured &&
+          backendReady &&
+          hydratedKeyRef.current === connectionKey
+        ) {
+          try {
+            const backend = getBackend()
+            const targetEntity = resolveConfigSyncEntityId(
+              configRef.current,
+              discoveredCalendars,
+            )
+            const remote = await backend.loadRemoteConfig(targetEntity)
+            if (remote) {
+              const normalized = normalizeAppConfig(remote)
+              const remoteComparable = serializeComparableConfig(normalized)
+              const localComparable = serializeComparableConfig(configRef.current)
+              const hasUnsavedLocal = localComparable !== lastSavedRemoteJsonRef.current
+              if (!hasUnsavedLocal && remoteComparable !== localComparable) {
+                lastSavedRemoteJsonRef.current = remoteComparable
+                setConfig(normalized)
+              }
+            }
+          } catch {
+            // Non-fatal; refreshCalendars reports overall connectivity state
+          }
+        }
+        await refreshCalendars()
+        if (options?.showToast) {
+          addToast('success', 'Mit Home Assistant synchronisiert.')
+        }
+      })().finally(() => {
+        syncInFlightRef.current = null
+      })
+
+      syncInFlightRef.current = run
+      return run
+    },
+    [
+      addToast,
+      backendReady,
+      connectionKey,
+      discoveredCalendars,
+      getBackend,
+      isHAConfigured,
+      refreshCalendars,
+    ],
+  )
+
+  const syncNowRef = useRef(syncNow)
+  syncNowRef.current = syncNow
+  const refreshCalendarsRef = useRef(refreshCalendars)
+  refreshCalendarsRef.current = refreshCalendars
+
+  // Live Home Assistant push subscriptions (config updates + calendar/person state changes)
+  useEffect(() => {
+    if (
+      !isHAConfigured ||
+      !backendReady ||
+      hydratedKeyRef.current !== connectionKey
+    ) {
+      return
+    }
+    const backend = getBackend()
+    if (!backend.subscribeEvents) return
+
+    let disposed = false
+    let configTimer: number | null = null
+    let stateTimer: number | null = null
+    const unsubs: Array<() => void> = []
+
+    const scheduleConfigSync = () => {
+      if (configTimer !== null) window.clearTimeout(configTimer)
+      configTimer = window.setTimeout(() => {
+        void syncNowRef.current()
+      }, 350)
+    }
+
+    const scheduleStateRefresh = () => {
+      if (stateTimer !== null) window.clearTimeout(stateTimer)
+      stateTimer = window.setTimeout(() => {
+        void refreshCalendarsRef.current()
+      }, 450)
+    }
+
+    void backend
+      .subscribeEvents('schichtplan_config_updated', () => {
+        scheduleConfigSync()
+      })
+      .then((unsub) => {
+        if (disposed) {
+          unsub()
+        } else {
+          unsubs.push(unsub)
+        }
+      })
+      .catch(() => undefined)
+
+    void backend
+      .subscribeEvents('state_changed', (ev) => {
+        const entityId = (ev as { data?: { entity_id?: string } } | null)?.data?.entity_id
+        if (entityId && trackedEntityIdsRef.current.has(entityId)) {
+          scheduleStateRefresh()
+        }
+      })
+      .then((unsub) => {
+        if (disposed) {
+          unsub()
+        } else {
+          unsubs.push(unsub)
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      disposed = true
+      if (configTimer !== null) window.clearTimeout(configTimer)
+      if (stateTimer !== null) window.clearTimeout(stateTimer)
+      while (unsubs.length > 0) {
+        const fn = unsubs.pop()
+        try {
+          fn?.()
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    }
+  }, [backendReady, connectionKey, getBackend, isHAConfigured])
+
+  // Visibility, focus, online recovery, and 60s safety poll for instant sync across devices
+  useEffect(() => {
+    if (
+      !isHAConfigured ||
+      !backendReady ||
+      hydratedKeyRef.current !== connectionKey
+    ) {
+      return
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncNowRef.current()
+      }
+    }
+    const onFocus = () => {
+      if (Date.now() - lastSyncAtMsRef.current >= 5_000) {
+        void syncNowRef.current()
+      }
+    }
+    const onOnline = () => {
+      void syncNowRef.current()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('online', onOnline)
+
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void syncNowRef.current()
+      }
+    }, 60_000)
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('online', onOnline)
+      window.clearInterval(timer)
+    }
+  }, [backendReady, connectionKey, isHAConfigured])
 
   const toggleHASidebar = useCallback(() => {
     panelBridge?.toggleSidebar()
   }, [panelBridge])
 
   const forceRefreshHASensors = useCallback(async () => {
-    if (panelBridge) {
-      try {
-        await panelBridge.callWS({ type: 'schichtplan/refresh' })
-      } catch {
-        // Ignore if WS refresh command is unavailable
-      }
+    const backend = getBackend()
+    if (backend.triggerRefresh) {
+      await backend.triggerRefresh()
     }
-    await refreshCalendars()
+    await syncNow()
     addToast('success', 'Home-Assistant-Sensoren aktualisiert.')
-  }, [addToast, panelBridge, refreshCalendars])
+  }, [addToast, getBackend, syncNow])
 
   useEffect(() => {
     if (config.persons.length > 0 && !config.persons.some((p) => p.id === selectedPersonId)) {
@@ -592,8 +1060,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCurrentDate(todayYmd(config.timeZone))
   }, [config.timeZone])
 
+  const connectToHomeAssistant = useCallback(
+    async (baseUrl: string, accessToken: string): Promise<HAConnectionTestResult> => {
+      const cleanUrl = normalizeBaseUrl(baseUrl)
+      const cleanToken = accessToken.trim()
+      if (!cleanUrl || !cleanToken) {
+        return {
+          ok: false,
+          calendars: [],
+          persons: [],
+          climates: [],
+          error: 'Bitte Home Assistant URL und Access Token angeben.',
+        }
+      }
+      const nextConn: HAConnectionConfig = {
+        mode: 'ha',
+        baseUrl: cleanUrl,
+        accessToken: cleanToken,
+      }
+      const res = await testConnectionAndDiscover(nextConn)
+      if (res.ok) {
+        pendingDiscoveryRef.current = {
+          key: `ha::${cleanUrl}::${cleanToken}`,
+          result: res,
+        }
+      }
+      setConnection(nextConn)
+      setConnectionEpoch((n) => n + 1)
+      return res
+    },
+    [testConnectionAndDiscover],
+  )
+
   const updateConnection = useCallback((next: HAConnectionConfig) => {
     setConnection(next)
+    setConnectionEpoch((n) => n + 1)
   }, [])
 
   const resetDemoData = useCallback(async () => {
@@ -1243,55 +1744,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const pushConfigToHA = useCallback(async () => {
-    const targetEntity = config.configSyncEntityId || config.persons[0]?.calendarEntityId
-    if (!targetEntity) {
-      addToast('error', 'Kein Zielkalender für Config-Sync ausgewählt.')
-      return
-    }
+    const targetEntity = resolveConfigSyncEntityId(config, discoveredCalendars)
     const backend = getBackend()
     setSyncStatus('syncing')
     try {
       const syncedAt = new Date().toISOString()
       const nextCfg: AppConfig = {
         ...config,
-        configSyncEntityId: targetEntity,
+        ...(targetEntity ? { configSyncEntityId: targetEntity } : {}),
         lastConfigSyncedAt: syncedAt,
       }
       await backend.saveRemoteConfig(targetEntity, nextCfg)
+      lastSavedRemoteJsonRef.current = serializeComparableConfig(nextCfg)
+      lastSyncAtMsRef.current = Date.now()
+      setLastSyncedAt(syncedAt)
       setConfig(nextCfg)
       setSyncStatus('synced')
-      addToast('success', `Konfiguration in ${targetEntity} gespeichert.`)
+      addToast('success', 'Konfiguration in Home Assistant gespeichert.')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Config-Sync fehlgeschlagen'
       setSyncStatus('error')
       addToast('error', msg)
     }
-  }, [addToast, config, getBackend])
+  }, [addToast, config, discoveredCalendars, getBackend])
 
   const pullConfigFromHA = useCallback(async () => {
-    const targetEntity = config.configSyncEntityId || config.persons[0]?.calendarEntityId
-    if (!targetEntity) {
-      addToast('error', 'Kein Zielkalender für Config-Sync ausgewählt.')
-      return
-    }
+    const targetEntity = resolveConfigSyncEntityId(config, discoveredCalendars)
     const backend = getBackend()
     setSyncStatus('syncing')
     try {
       const remote = await backend.loadRemoteConfig(targetEntity)
       if (!remote) {
         setSyncStatus('synced')
-        addToast('info', `Keine gespeicherte Konfiguration in ${targetEntity} gefunden.`)
+        addToast('info', 'Keine gespeicherte Konfiguration in Home Assistant gefunden.')
         return
       }
-      setConfig(remote)
+      const normalized = normalizeAppConfig(remote)
+      lastSavedRemoteJsonRef.current = serializeComparableConfig(normalized)
+      lastSyncAtMsRef.current = Date.now()
+      setLastSyncedAt(new Date().toISOString())
+      setConfig(normalized)
       setSyncStatus('synced')
-      addToast('success', `Konfiguration aus ${targetEntity} geladen.`)
+      addToast('success', 'Konfiguration aus Home Assistant geladen.')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Laden aus HA fehlgeschlagen'
       setSyncStatus('error')
       addToast('error', msg)
     }
-  }, [addToast, config.configSyncEntityId, config.persons, getBackend])
+  }, [addToast, config, discoveredCalendars, getBackend])
 
   const value: AppContextValue = {
     config,
@@ -1335,7 +1835,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     addToast,
     refreshCalendars,
+    syncNow,
     testConnectionAndDiscover,
+    connectToHomeAssistant,
     updateConnection,
     resetDemoData,
     stampDay,

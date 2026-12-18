@@ -88,10 +88,17 @@ export function loadStoredConnection(): HAConnectionConfig {
   if (!raw) return createDefaultConnectionConfig()
   try {
     const parsed = JSON.parse(raw) as Partial<HAConnectionConfig>
+    const baseUrl =
+      typeof parsed.baseUrl === 'string' ? parsed.baseUrl : 'https://homeassistant.local:8123'
+    const accessToken = typeof parsed.accessToken === 'string' ? parsed.accessToken : ''
+    const hasCredentials = Boolean(baseUrl.trim() && accessToken.trim())
+    const explicitDemo = Boolean(parsed.explicitDemo)
+    const mode = hasCredentials && !explicitDemo ? 'ha' : 'demo'
     return {
-      mode: parsed.mode === 'ha' ? 'ha' : 'demo',
-      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : 'https://homeassistant.local:8123',
-      accessToken: typeof parsed.accessToken === 'string' ? parsed.accessToken : '',
+      mode,
+      baseUrl,
+      accessToken,
+      ...(explicitDemo ? { explicitDemo: true } : {}),
     }
   } catch {
     return createDefaultConnectionConfig()

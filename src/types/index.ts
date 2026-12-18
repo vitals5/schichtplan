@@ -137,6 +137,7 @@ export interface HAConnectionConfig {
   mode: BackendMode
   baseUrl: string
   accessToken: string
+  explicitDemo?: boolean
 }
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error'

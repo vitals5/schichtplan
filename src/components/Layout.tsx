@@ -37,7 +37,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     toggleHASidebar,
     syncStatus,
     syncError,
-    refreshCalendars,
+    syncNow,
     toasts,
     dismissToast,
     paintMode,
@@ -91,7 +91,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
         <CheckCircle2 className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">
-          {isHAPanel ? 'HA Integration' : 'Synchronisiert'}
+          {isHAPanel ? 'HA Integration' : 'HA Synchronisiert'}
         </span>
       </span>
     )
@@ -165,10 +165,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {renderSyncBadge()}
             <button
               type="button"
-              onClick={() => void refreshCalendars()}
+              onClick={() => void syncNow({ showToast: false })}
               disabled={syncStatus === 'syncing'}
-              aria-label="Kalender aktualisieren"
-              title="Kalender neu laden"
+              aria-label="Mit Home Assistant synchronisieren"
+              title="Jetzt synchronisieren"
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] text-[#52525B] transition hover:bg-[#F7F7F5] hover:text-[#18181B] disabled:opacity-50 dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]"
             >
               <RefreshCw

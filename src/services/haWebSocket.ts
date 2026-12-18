@@ -21,6 +21,7 @@ interface HAWSMessage {
   type: string
   success?: boolean
   result?: unknown
+  event?: unknown
   error?: { code?: string; message?: string }
   message?: string
 }
@@ -44,6 +45,7 @@ export class HAWebSocketClient {
   private connectPromise: Promise<void> | null = null
   private nextId = 1
   private pending = new Map<number, PendingRequest>()
+  private eventListeners = new Map<number, (event: unknown) => void>()
   private timeoutMs: number
 
   constructor(options: {
@@ -66,6 +68,7 @@ export class HAWebSocketClient {
       req.reject(failure)
     }
     this.pending.clear()
+    this.eventListeners.clear()
     this.ws = null
     this.connectPromise = null
   }
@@ -154,6 +157,18 @@ export class HAWebSocketClient {
           return
         }
 
+        if (msg.type === 'event' && typeof msg.id === 'number') {
+          const listener = this.eventListeners.get(msg.id)
+          if (listener) {
+            try {
+              listener(msg.event)
+            } catch {
+              // ignore listener errors
+            }
+          }
+          return
+        }
+
         if (typeof msg.id === 'number') {
           const req = this.pending.get(msg.id)
           if (!req) return
@@ -223,6 +238,56 @@ export class HAWebSocketClient {
 
       socket.send(JSON.stringify({ id, ...payload }))
     })
+  }
+
+  async subscribeEvents(
+    eventType: string,
+    cb: (event: unknown) => void,
+  ): Promise<() => void> {
+    await this.ensureConnected()
+    const socket = this.ws
+    if (!socket || socket.readyState !== 1) {
+      throw new HAWebSocketError('ws_not_ready', 'WebSocket nicht verbunden')
+    }
+
+    const id = this.nextId++
+    this.eventListeners.set(id, cb)
+
+    try {
+      await new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id)
+          reject(new HAWebSocketError('ws_timeout', 'WebSocket-Anfrage Zeitüberschreitung'))
+        }, this.timeoutMs)
+
+        this.pending.set(id, {
+          resolve,
+          reject,
+          timer,
+        })
+
+        socket.send(
+          JSON.stringify({
+            id,
+            type: 'subscribe_events',
+            event_type: eventType,
+          }),
+        )
+      })
+    } catch (err) {
+      this.eventListeners.delete(id)
+      throw err
+    }
+
+    return () => {
+      this.eventListeners.delete(id)
+      if (this.ws && this.ws.readyState === 1) {
+        this.sendCommand({
+          type: 'unsubscribe_events',
+          subscription: id,
+        }).catch(() => undefined)
+      }
+    }
   }
 
   close(): void {

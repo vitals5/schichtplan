@@ -39,6 +39,7 @@ export interface HAPanelBridge {
   isNarrow(): boolean
   toggleSidebar(): void
   subscribe(cb: (snapshot: HAPanelStateSnapshot) => void): () => void
+  subscribeEvents?: (eventType: string, cb: (event: unknown) => void) => Promise<() => void>
 }
 
 declare global {

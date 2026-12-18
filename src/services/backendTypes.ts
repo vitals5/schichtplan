@@ -50,4 +50,6 @@ export interface CalendarBackend {
   deleteEvent(entityId: string, existing: ExistingEventRef): Promise<void>
   loadRemoteConfig(configEntityId: string): Promise<AppConfig | null>
   saveRemoteConfig(configEntityId: string, config: AppConfig): Promise<void>
+  subscribeEvents?(eventType: string, cb: (event: unknown) => void): Promise<() => void>
+  triggerRefresh?(): Promise<void>
 }

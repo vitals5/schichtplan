@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, EVENT_CONFIG_UPDATED
 
 _WS_REGISTERED_KEY = f"{DOMAIN}_ws_registered"
 
@@ -75,6 +75,7 @@ async def ws_save_config(
     coordinator = entry.runtime_data.coordinator
     saved = await store.async_save(msg["config"])
     await coordinator.async_refresh_listeners_and_data()
+    hass.bus.async_fire(EVENT_CONFIG_UPDATED, {"source": "websocket"})
     connection.send_result(msg["id"], {"config": saved})
 
 

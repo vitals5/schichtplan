@@ -68,6 +68,20 @@ export class HAPanelBackend implements CalendarBackend {
     }
   }
 
+  async triggerRefresh(): Promise<void> {
+    await this.triggerSensorRefresh()
+  }
+
+  async subscribeEvents(
+    eventType: string,
+    cb: (event: unknown) => void,
+  ): Promise<() => void> {
+    if (!this.bridge.subscribeEvents) {
+      return () => undefined
+    }
+    return this.bridge.subscribeEvents(eventType, cb)
+  }
+
   async testConnection(): Promise<HAConnectionTestResult> {
     try {
       await this.bridge.waitForHass()

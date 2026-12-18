@@ -82,6 +82,25 @@ export class HAClient implements CalendarBackend {
     })
   }
 
+  private async triggerSensorRefresh(): Promise<void> {
+    try {
+      await this.wsClient.sendCommand({ type: 'schichtplan/refresh' })
+    } catch {
+      // Refresh is non-fatal when integration WS command is unavailable
+    }
+  }
+
+  async triggerRefresh(): Promise<void> {
+    await this.triggerSensorRefresh()
+  }
+
+  async subscribeEvents(
+    eventType: string,
+    cb: (event: unknown) => void,
+  ): Promise<() => void> {
+    return this.wsClient.subscribeEvents(eventType, cb)
+  }
+
   close(): void {
     this.wsClient.close()
   }
@@ -246,7 +265,31 @@ export class HAClient implements CalendarBackend {
       byId.get('sensor.schichtplan_empty_phase_duration') ??
       byId.get('sensor.schichtplan_leerphase_dauer')
 
-    const rawStatus = presenceSensor?.state
+    interface WSStatusShape {
+      presence_status?: string
+      presence_reason?: string
+      heating_status?: string
+      heating_reason?: string
+      is_planned_empty_now?: boolean
+      is_anyone_real_home?: boolean
+      next_departure?: string | null
+      next_return?: string | null
+      current_or_next_duration_min?: number
+    }
+
+    let wsStatus: WSStatusShape | null = null
+    try {
+      const wsRes = await this.wsClient.sendCommand<{ status?: WSStatusShape | null }>({
+        type: 'schichtplan/get_status',
+      })
+      if (wsRes && typeof wsRes === 'object' && 'status' in wsRes) {
+        wsStatus = wsRes.status ?? null
+      }
+    } catch {
+      wsStatus = null
+    }
+
+    const rawStatus = wsStatus?.presence_status ?? wsStatus?.heating_status ?? presenceSensor?.state
     const presenceStatus =
       rawStatus === 'Komfort'
         ? 'Anwesend'
@@ -257,14 +300,30 @@ export class HAClient implements CalendarBackend {
             : rawStatus
 
     const haSensors: Stage2HASensorStates = {
-      installedInHA: Boolean(presenceSensor || plannedEmptySensor),
+      installedInHA: Boolean(wsStatus || presenceSensor || plannedEmptySensor),
       presenceStatus,
-      plannedEmpty: plannedEmptySensor?.state,
-      realAnyoneHome: realHomeSensor?.state,
-      nextDeparture: nextDepSensor?.state,
-      nextReturn: nextRetSensor?.state,
-      emptyDurationMin: durationSensor?.state,
-      reason: presenceSensor?.attributes?.grund,
+      plannedEmpty:
+        wsStatus?.is_planned_empty_now !== undefined
+          ? wsStatus.is_planned_empty_now
+            ? 'on'
+            : 'off'
+          : plannedEmptySensor?.state,
+      realAnyoneHome:
+        wsStatus?.is_anyone_real_home !== undefined
+          ? wsStatus.is_anyone_real_home
+            ? 'on'
+            : 'off'
+          : realHomeSensor?.state,
+      nextDeparture: wsStatus?.next_departure ?? nextDepSensor?.state,
+      nextReturn: wsStatus?.next_return ?? nextRetSensor?.state,
+      emptyDurationMin:
+        wsStatus?.current_or_next_duration_min !== undefined
+          ? String(wsStatus.current_or_next_duration_min)
+          : durationSensor?.state,
+      reason:
+        wsStatus?.presence_reason ??
+        wsStatus?.heating_reason ??
+        presenceSensor?.attributes?.grund,
     }
 
     return {
@@ -298,7 +357,6 @@ export class HAClient implements CalendarBackend {
           dtend: input.dtend,
         },
       })
-      return
     } catch {
       // Fallback to REST /api/services/calendar/create_event
       const serviceBody: Record<string, string> = {
@@ -318,6 +376,7 @@ export class HAClient implements CalendarBackend {
         body: JSON.stringify(serviceBody),
       })
     }
+    void this.triggerSensorRefresh()
   }
 
   private async resolveEventIdentity(
@@ -362,6 +421,7 @@ export class HAClient implements CalendarBackend {
         ? { recurrence_id: recurrenceId, recurrence_range: '' }
         : {}),
     })
+    void this.triggerSensorRefresh()
   }
 
   async updateEvent(
@@ -391,6 +451,7 @@ export class HAClient implements CalendarBackend {
             dtend: input.dtend,
           },
         })
+        void this.triggerSensorRefresh()
         return 'updated'
       } catch {
         // Fall through to delete + create fallback strategy (Section 3)
@@ -403,17 +464,62 @@ export class HAClient implements CalendarBackend {
   }
 
   async loadRemoteConfig(configEntityId: string): Promise<AppConfig | null> {
-    const events = await this.fetchEvents(
-      configEntityId,
-      '2000-01-01T00:00:00Z',
-      '2000-01-03T00:00:00Z',
-    )
-    const sentinel = events.find((e) => e.summary === CONFIG_SENTINEL_SUMMARY)
-    if (!sentinel) return null
-    return parseConfigFromHASentinel(sentinel.description)
+    let wsHandledEmpty = false
+    try {
+      const res = await this.wsClient.sendCommand<{ config?: AppConfig | null }>({
+        type: 'schichtplan/get_config',
+      })
+      if (res && typeof res === 'object' && 'config' in res) {
+        const cfg = res.config
+        if (
+          cfg &&
+          typeof cfg === 'object' &&
+          (Array.isArray(cfg.profiles) || Array.isArray(cfg.persons))
+        ) {
+          return cfg
+        }
+        wsHandledEmpty = true
+      }
+    } catch {
+      // Integration WS endpoint not available — fall back to Sentinel-Event
+    }
+
+    if (!configEntityId) return null
+
+    try {
+      const events = await this.fetchEvents(
+        configEntityId,
+        '2000-01-01T00:00:00Z',
+        '2000-01-03T00:00:00Z',
+      )
+      const sentinel = events.find((e) => e.summary === CONFIG_SENTINEL_SUMMARY)
+      if (!sentinel) return null
+      return parseConfigFromHASentinel(sentinel.description)
+    } catch (err) {
+      if (wsHandledEmpty) return null
+      throw err
+    }
   }
 
   async saveRemoteConfig(configEntityId: string, config: AppConfig): Promise<void> {
+    try {
+      const res = await this.wsClient.sendCommand<{ config?: unknown }>({
+        type: 'schichtplan/save_config',
+        config: config as unknown as Record<string, unknown>,
+      })
+      if (res && typeof res === 'object' && 'config' in res) {
+        return
+      }
+    } catch {
+      // Integration WS endpoint not available — fall back to Sentinel-Event
+    }
+
+    if (!configEntityId) {
+      throw new HAClientError(
+        'Kein Home-Assistant-Kalender für die Konfigurationsspeicherung verfügbar.',
+      )
+    }
+
     const events = await this.fetchEvents(
       configEntityId,
       '2000-01-01T00:00:00Z',

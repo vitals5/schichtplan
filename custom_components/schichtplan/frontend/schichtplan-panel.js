@@ -93,6 +93,23 @@ class SchichtPlanPanel extends HTMLElement {
           self._subscribers.delete(cb);
         };
       },
+      async subscribeEvents(eventType, callback) {
+        if (!self._hass) {
+          await this.waitForHass();
+        }
+        const conn = self._hass && self._hass.connection;
+        if (!conn || typeof conn.subscribeEvents !== "function") {
+          return () => {};
+        }
+        const unsub = await conn.subscribeEvents(callback, eventType);
+        return () => {
+          try {
+            if (typeof unsub === "function") unsub();
+          } catch (_err) {
+            // ignore unsubscribe errors
+          }
+        };
+      },
     };
   }
 
@@ -323,7 +340,7 @@ class SchichtPlanPanel extends HTMLElement {
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.1.0";
+    const version = cfg.version || "1.2.0";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {
