@@ -137,4 +137,48 @@ class NavigationPolicyTest {
         assertFalse(NavigationPolicy.isSameOrigin("https://ha.example.de:8443/x", "https://ha.example.de"))
         assertFalse(NavigationPolicy.isSameOrigin("http://ha.example.de/x", "https://ha.example.de"))
     }
+
+    @Test
+    fun decideNavigation_opensStandalonePwaLinkInExternalBrowserOnUserTap() {
+        assertEquals(
+            NavigationDecision.OPEN_EXTERNAL_BROWSER,
+            NavigationPolicy.decideNavigation(
+                targetUrl = "https://ha.example.de/schichtplan-app/",
+                configuredBaseUrl = baseUrl,
+                isRedirect = false,
+                hasUserGesture = true,
+                configuredPanelPath = "/schichtplan",
+            ),
+        )
+        assertEquals(
+            NavigationDecision.OPEN_EXTERNAL_BROWSER,
+            NavigationPolicy.decideNavigation(
+                targetUrl = "https://ha.example.de/schichtplan-app",
+                configuredBaseUrl = baseUrl,
+                isRedirect = false,
+                hasUserGesture = true,
+                configuredPanelPath = "/schichtplan",
+            ),
+        )
+        assertEquals(
+            NavigationDecision.ALLOW_IN_WEBVIEW,
+            NavigationPolicy.decideNavigation(
+                targetUrl = "https://ha.example.de/schichtplan-app/",
+                configuredBaseUrl = baseUrl,
+                isRedirect = false,
+                hasUserGesture = true,
+                configuredPanelPath = "/schichtplan-app",
+            ),
+        )
+        assertEquals(
+            NavigationDecision.ALLOW_IN_WEBVIEW,
+            NavigationPolicy.decideNavigation(
+                targetUrl = "https://ha.example.de/schichtplan-app/",
+                configuredBaseUrl = baseUrl,
+                isRedirect = false,
+                hasUserGesture = false,
+                configuredPanelPath = "/schichtplan",
+            ),
+        )
+    }
 }

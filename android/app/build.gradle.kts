@@ -75,8 +75,8 @@ android {
         applicationId = "de.vitals5.schichtplan"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11000
-        versionName = "1.10.0"
+        versionCode = 11001
+        versionName = "1.10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

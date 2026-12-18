@@ -66,6 +66,39 @@ export function getOAuthRedirectUri(origin?: string): string {
   return `${normalizeOrigin(origin)}${PWA_APP_PATH}/`
 }
 
+function isSecurePwaOrigin(origin: string): boolean {
+  if (/^https:\/\//i.test(origin)) return true
+  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)
+}
+
+export function resolvePwaInstallUrl(options: {
+  currentOrigin?: string
+  externalUrl?: string | null
+}): { url: string; isHttps: boolean; usedExternalUrl: boolean } {
+  const current = normalizeOrigin(options.currentOrigin)
+  const external = options.externalUrl ? normalizeOrigin(options.externalUrl) : ''
+
+  if (current && isSecurePwaOrigin(current)) {
+    return {
+      url: `${current}${PWA_APP_PATH}/`,
+      isHttps: true,
+      usedExternalUrl: false,
+    }
+  }
+  if (external && isSecurePwaOrigin(external)) {
+    return {
+      url: `${external}${PWA_APP_PATH}/`,
+      isHttps: true,
+      usedExternalUrl: true,
+    }
+  }
+  return {
+    url: current ? `${current}${PWA_APP_PATH}/` : `${PWA_APP_PATH}/`,
+    isHttps: false,
+    usedExternalUrl: false,
+  }
+}
+
 export function loadStoredOAuthTokens(expectedOrigin?: string): HAOAuthTokens | null {
   const raw = safeLocalStorage()?.getItem(OAUTH_TOKEN_KEY)
   if (!raw) return null

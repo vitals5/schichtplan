@@ -315,6 +315,7 @@ class MainWebViewActivity : AppCompatActivity() {
                     configuredBaseUrl = currentConfig.haBaseUrl,
                     isRedirect = request.isRedirect,
                     hasUserGesture = request.hasGesture(),
+                    configuredPanelPath = currentConfig.panelPath,
                 )
                 return when (decision) {
                     NavigationDecision.ALLOW_IN_WEBVIEW -> false

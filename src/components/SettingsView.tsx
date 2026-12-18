@@ -14,6 +14,7 @@ import {
   PlugZap,
   RefreshCw,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -22,6 +23,8 @@ import { useApp } from '../context/AppContext'
 import { usePwaInstall } from '../hooks/usePwaInstall'
 import { getLocaleTag } from '../i18n'
 import { isMixedContentBlocked } from '../services/haClient'
+import { resolvePwaInstallUrl } from '../services/haOAuth'
+import { isHACompanionApp } from '../services/haPanelBridge'
 import type {
   HAConnectionTestResult,
   LanguagePreference,
@@ -33,6 +36,7 @@ export function SettingsView() {
     config,
     connection,
     isHAPanel,
+    haExternalUrl,
     isSameOriginPwa,
     logoutOAuth,
     haLiveSensors,
@@ -63,6 +67,12 @@ export function SettingsView() {
   const [testResult, setTestResult] = useState<HAConnectionTestResult | null>(null)
   const [syncingNow, setSyncingNow] = useState(false)
   const { isStandalone, isIos, canPromptInstall, promptInstall } = usePwaInstall()
+  const pwaInstallInfo = resolvePwaInstallUrl({
+    currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+    externalUrl: haExternalUrl,
+  })
+  const inCompanionApp = isHACompanionApp()
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   useEffect(() => {
     setDraftUrl(connection.baseUrl)
@@ -130,6 +140,35 @@ export function SettingsView() {
     try {
       await navigator.clipboard.writeText(corsYamlSnippet)
       addToast('success', t('settings.corsCopiedToast'))
+    } catch {
+      addToast('error', t('settings.copyFailedToast'))
+    }
+  }
+
+  const handleCopyPwaUrl = async () => {
+    const url = pwaInstallInfo.url
+    try {
+      await navigator.clipboard.writeText(url)
+      addToast('success', t('pwa.linkCopiedToast'))
+      return
+    } catch {
+      // Fallback for embedded iframes where Permissions-Policy restricts Clipboard API
+    }
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = url
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      if (ok) {
+        addToast('success', t('pwa.linkCopiedToast'))
+      } else {
+        addToast('error', t('settings.copyFailedToast'))
+      }
     } catch {
       addToast('error', t('settings.copyFailedToast'))
     }
@@ -231,23 +270,80 @@ export function SettingsView() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/70 p-3.5 text-xs text-[#18181B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]">
+            <div className="space-y-3 rounded-xl border border-[#E5E4DF] bg-[#F7F7F5]/70 p-3.5 text-xs text-[#18181B] dark:border-[#2C3038] dark:bg-[#111214] dark:text-[#F4F4F5]">
               <div className="flex items-start gap-2.5">
                 <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB] dark:text-[#60A5FA]" />
-                <div className="space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <p className="font-bold">{t('pwa.panelCardTitle')}</p>
                   <p className="text-[#52525B] dark:text-[#A1A1AA]">{t('pwa.panelCardDesc')}</p>
                 </div>
               </div>
+
               <a
-                href="/schichtplan-app/"
+                href={pwaInstallInfo.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                className="block rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-[11px] font-medium break-all text-[#2563EB] transition hover:border-[#2563EB]/40 hover:underline dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#60A5FA]"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{t('pwa.openStandaloneBtn')}</span>
+                {pwaInstallInfo.url}
               </a>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={pwaInstallInfo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{t('pwa.openStandaloneBtn')}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPwaUrl()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#18181B] transition hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#F4F4F5] dark:hover:bg-[#22252B]"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>{t('pwa.copyLinkBtn')}</span>
+                </button>
+                {canShare && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator
+                        .share({ title: t('app.name'), url: pwaInstallInfo.url })
+                        .catch(() => undefined)
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#18181B] transition hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:bg-[#191B1F] dark:text-[#F4F4F5] dark:hover:bg-[#22252B]"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>{t('pwa.shareLinkBtn')}</span>
+                  </button>
+                )}
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+                {t('pwa.panelInstallSteps')}
+              </p>
+
+              {pwaInstallInfo.usedExternalUrl && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                  {t('pwa.usingExternalUrlHint')}
+                </p>
+              )}
+
+              {inCompanionApp && (
+                <p className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-[11px] leading-relaxed text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
+                  {t('pwa.companionAppHint')}
+                </p>
+              )}
+
+              {!pwaInstallInfo.isHttps && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{t('pwa.httpsRequiredNotice')}</span>
+                </div>
+              )}
             </div>
           </div>
         ) : isSameOriginPwa && connection.mode === 'ha_oauth' ? (

@@ -49,6 +49,7 @@ object NavigationPolicy {
         configuredBaseUrl: String,
         isRedirect: Boolean,
         hasUserGesture: Boolean,
+        configuredPanelPath: String = "/schichtplan",
     ): NavigationDecision {
         val trimmed = targetUrl.trim()
         if (trimmed.isEmpty()) return NavigationDecision.BLOCK_INSECURE
@@ -65,6 +66,13 @@ object NavigationPolicy {
         if (scheme != "https") return NavigationDecision.OPEN_EXTERNAL_SCHEME
 
         if (isSameOriginUri(targetUri, parseUri(configuredBaseUrl))) {
+            if (
+                hasUserGesture &&
+                isStandalonePwaPath(targetUri.rawPath) &&
+                !isStandalonePwaPath(configuredPanelPath)
+            ) {
+                return NavigationDecision.OPEN_EXTERNAL_BROWSER
+            }
             return NavigationDecision.ALLOW_IN_WEBVIEW
         }
 
@@ -101,6 +109,11 @@ object NavigationPolicy {
         val path = uri.rawPath?.lowercase().orEmpty()
         val query = uri.rawQuery?.lowercase().orEmpty()
         return path.startsWith("/auth/authorize") || query.contains("auth_callback=1")
+    }
+
+    private fun isStandalonePwaPath(rawPath: String?): Boolean {
+        val path = rawPath?.trim()?.lowercase().orEmpty()
+        return path == "/schichtplan-app" || path.startsWith("/schichtplan-app/")
     }
 
     private fun isSameOriginUri(a: URI?, b: URI?): Boolean {

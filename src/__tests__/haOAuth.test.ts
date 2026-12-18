@@ -15,6 +15,7 @@ import {
   isSameOriginHAPwa,
   loadStoredOAuthTokens,
   refreshOAuthTokens,
+  resolvePwaInstallUrl,
   revokeOAuthTokens,
   saveStoredOAuthTokens,
   verifyAndConsumeOAuthState,
@@ -283,5 +284,51 @@ describe('haOAuth', () => {
     expect(expiredRes.ok).toBe(false)
     expect(onAuthExpired).toHaveBeenCalledTimes(1)
     expiredClient.close()
+  })
+
+  it('resolves the standalone PWA install URL across HTTPS, HTTP LAN, localhost, and plain HTTP', () => {
+    expect(
+      resolvePwaInstallUrl({
+        currentOrigin: 'https://ha.example.com/',
+        externalUrl: 'https://external.example.com/',
+      }),
+    ).toEqual({
+      url: 'https://ha.example.com/schichtplan-app/',
+      isHttps: true,
+      usedExternalUrl: false,
+    })
+
+    expect(
+      resolvePwaInstallUrl({
+        currentOrigin: 'http://192.168.178.10:8123',
+        externalUrl: 'https://ha.example.com/',
+      }),
+    ).toEqual({
+      url: 'https://ha.example.com/schichtplan-app/',
+      isHttps: true,
+      usedExternalUrl: true,
+    })
+
+    expect(
+      resolvePwaInstallUrl({
+        currentOrigin: 'http://localhost:8123',
+        externalUrl: null,
+      }),
+    ).toEqual({
+      url: 'http://localhost:8123/schichtplan-app/',
+      isHttps: true,
+      usedExternalUrl: false,
+    })
+
+    expect(
+      resolvePwaInstallUrl({
+        currentOrigin: 'http://192.168.178.10:8123',
+        externalUrl: 'http://homeassistant.local:8123',
+      }),
+    ).toEqual({
+      url: 'http://192.168.178.10:8123/schichtplan-app/',
+      isHttps: false,
+      usedExternalUrl: false,
+    })
   })
 })

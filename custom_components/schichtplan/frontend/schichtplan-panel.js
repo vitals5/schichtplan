@@ -94,6 +94,8 @@ class SchichtPlanPanel extends HTMLElement {
             language:
               (self._hass && (self._hass.language || (self._hass.locale && self._hass.locale.language))) ||
               null,
+            externalUrl:
+              (self._hass && self._hass.config && self._hass.config.external_url) || null,
           });
         } catch (_err) {
           // ignore subscriber init errors
@@ -130,6 +132,8 @@ class SchichtPlanPanel extends HTMLElement {
       language:
         (this._hass && (this._hass.language || (this._hass.locale && this._hass.locale.language))) ||
         null,
+      externalUrl:
+        (this._hass && this._hass.config && this._hass.config.external_url) || null,
     };
     for (const cb of this._subscribers) {
       try {
@@ -364,7 +368,7 @@ class SchichtPlanPanel extends HTMLElement {
 
     const cfg = (this._panel && this._panel.config) || {};
     const staticUrl = cfg.static_url || "/schichtplan_static";
-    const version = cfg.version || "1.10.0";
+    const version = cfg.version || "1.10.1";
     const targetSrc = `${staticUrl}/dist/index.html?ha_panel=1&v=${encodeURIComponent(version)}`;
 
     if (this._initializedSrc !== targetSrc) {

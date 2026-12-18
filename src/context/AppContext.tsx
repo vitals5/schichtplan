@@ -138,6 +138,7 @@ interface AppContextValue {
   theme: ThemePreference
   languagePreference: LanguagePreference
   haPanelLanguage: string | null
+  haExternalUrl: string | null
   language: AppLanguage
   t: (key: TranslationKey, params?: Record<string, string | number>) => string
   managedCalendars: ManagedCalendarInfo[]
@@ -419,6 +420,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [haPanelLanguage, setHaPanelLanguage] = useState<string | null>(
     () => panelBridge?.getLanguage?.() ?? null,
   )
+  const [haExternalUrl, setHaExternalUrl] = useState<string | null>(
+    () => panelBridge?.getConfig()?.external_url ?? null,
+  )
   const [languagePreference, setLanguagePreferenceState] = useState<LanguagePreference>(() =>
     loadStoredLanguage(),
   )
@@ -567,6 +571,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setHaPanelNarrow(snap.narrow)
       if (snap.language !== undefined) {
         setHaPanelLanguage(snap.language ?? null)
+      }
+      if (snap.externalUrl !== undefined) {
+        setHaExternalUrl(snap.externalUrl ?? null)
       }
     })
   }, [panelBridge])
@@ -2384,6 +2391,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme,
     languagePreference,
     haPanelLanguage,
+    haExternalUrl,
     language,
     t,
     managedCalendars,
