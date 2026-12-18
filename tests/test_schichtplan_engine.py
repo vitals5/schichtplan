@@ -467,6 +467,60 @@ class SchichtPlanCalendarModelTests(unittest.TestCase):
         self.assertEqual(removed["id"], cal1["id"])
         self.assertEqual(len(reloaded.list_calendars()), 1)
 
+    def test_record_and_calendar_event_serialization(self) -> None:
+        from types import SimpleNamespace
+
+        timed_rec = {
+            "uid": "uid-1",
+            "summary": "F - Frühschicht",
+            "start": "2026-12-20T06:00:00+01:00",
+            "end": "2026-12-20T14:00:00+01:00",
+            "all_day": False,
+            "description": '{"schema":1}',
+        }
+        timed_api = CALENDAR_STORE.record_to_api_event_dict(timed_rec)
+        self.assertEqual(timed_api["start"], {"dateTime": "2026-12-20T06:00:00+01:00"})
+        self.assertEqual(timed_api["end"], {"dateTime": "2026-12-20T14:00:00+01:00"})
+        self.assertEqual(timed_api["description"], '{"schema":1}')
+
+        all_day_rec = {
+            "uid": "uid-2",
+            "summary": "U - Urlaub",
+            "start": "2026-12-22",
+            "end": "2026-12-22",
+            "all_day": True,
+        }
+        all_day_api = CALENDAR_STORE.record_to_api_event_dict(all_day_rec)
+        self.assertEqual(all_day_api["start"], {"date": "2026-12-22"})
+        self.assertEqual(all_day_api["end"], {"date": "2026-12-23"})
+
+        ev_timed_obj = SimpleNamespace(
+            summary="N - Nachtschicht",
+            start=datetime(2026, 12, 21, 22, 0, tzinfo=BERLIN),
+            end=datetime(2026, 12, 22, 6, 0, tzinfo=BERLIN),
+            description="Nacht",
+            location=None,
+            uid="uid-3",
+            recurrence_id=None,
+        )
+        ser_timed = CALENDAR_STORE.serialize_calendar_event(ev_timed_obj)
+        self.assertEqual(ser_timed["summary"], "N - Nachtschicht")
+        self.assertIn("dateTime", ser_timed["start"])
+        self.assertEqual(ser_timed["uid"], "uid-3")
+
+        ev_all_day_obj = SimpleNamespace(
+            summary="K - Krank",
+            start=datetime(2026, 12, 23).date(),
+            end=datetime(2026, 12, 24).date(),
+            description=None,
+            location=None,
+            uid="uid-4",
+            recurrence_id=None,
+        )
+        ser_all_day = CALENDAR_STORE.serialize_calendar_event(ev_all_day_obj)
+        self.assertEqual(ser_all_day["start"], {"date": "2026-12-23"})
+        self.assertEqual(ser_all_day["end"], {"date": "2026-12-24"})
+
 
 if __name__ == "__main__":
     unittest.main()

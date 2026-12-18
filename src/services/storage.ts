@@ -142,12 +142,17 @@ export function normalizeAppConfig(raw?: Partial<AppConfig> | null): AppConfig {
     }),
     persons: rawPersons.map((person) => ({
       ...person,
+      calendarEntityId:
+        typeof person.calendarEntityId === 'string'
+          ? person.calendarEntityId.trim().toLowerCase()
+          : '',
       ...(person.workConfig
         ? { workConfig: normalizePersonWorkConfig(person.workConfig) }
         : {}),
     })),
     overlays: rawOverlays.map((o) => ({
       ...o,
+      entityId: typeof o.entityId === 'string' ? o.entityId.trim().toLowerCase() : '',
       isHolidayCalendar: inferIsHolidayOverlay(o),
     })),
     rotationPatterns:

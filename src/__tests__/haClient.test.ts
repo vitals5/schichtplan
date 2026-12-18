@@ -405,4 +405,62 @@ describe('HAClient REST + WebSocket + Fallback integration', () => {
     await expect(client.deleteCalendar('calendar.schicht_neu')).rejects.toThrow(/v1\.5\.0/)
     client.close()
   })
+
+  it('falls back to schichtplan/get_events when REST /api/calendars returns HTTP 400', async () => {
+    const wsCalls: Array<Record<string, unknown>> = []
+    let failWSUnknown = false
+
+    const client = new HAClient({
+      baseUrl: 'https://ha.example.com',
+      accessToken: 'token',
+      fetchFn: async () => new Response('', { status: 400 }),
+      createWebSocket: () =>
+        new FakeWebSocket((msg) => {
+          wsCalls.push(msg)
+          if (msg.type === 'schichtplan/get_events') {
+            if (failWSUnknown) {
+              return {
+                success: false,
+                error: { code: 'unknown_command', message: 'Unknown command.' },
+              }
+            }
+            return {
+              success: true,
+              result: {
+                events: [
+                  {
+                    uid: 'rest-fallback-1',
+                    summary: 'S - Spätschicht',
+                    start: { dateTime: '2026-12-18T14:00:00+01:00' },
+                    end: { dateTime: '2026-12-18T22:00:00+01:00' },
+                  },
+                ],
+                entity_id: 'calendar.schicht_viktoria',
+              },
+            }
+          }
+          return { success: true, result: {} }
+        }) as unknown as WebSocket,
+    })
+
+    const events = await client.fetchEvents(
+      'calendar.schicht_viktoria',
+      '2026-12-01T00:00:00Z',
+      '2026-12-31T23:59:59Z',
+    )
+    expect(events).toHaveLength(1)
+    expect(events[0].summary).toBe('S - Spätschicht')
+    expect(wsCalls.some((m) => m.type === 'schichtplan/get_events')).toBe(true)
+
+    failWSUnknown = true
+    await expect(
+      client.fetchEvents(
+        'calendar.nicht_da',
+        '2026-12-01T00:00:00Z',
+        '2026-12-31T23:59:59Z',
+      ),
+    ).rejects.toThrow(/calendar\.nicht_da.*HTTP 400.*Haushalt/i)
+
+    client.close()
+  })
 })

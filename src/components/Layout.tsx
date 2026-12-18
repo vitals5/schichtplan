@@ -187,24 +187,50 @@ export function Layout({ children }: { children: React.ReactNode }) {
           paintMode && activeTab === 'planner' ? 'pb-40' : 'pb-28'
         }`}
       >
-        {syncError && syncStatus === 'error' && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <p className="font-semibold">Synchronisation fehlgeschlagen</p>
-                <p className="text-xs opacity-90">{syncError}</p>
+        {syncError && syncStatus === 'error' && (() => {
+          const isCalendarError = /calendar\.|Haushalt|Kalender/i.test(syncError)
+          return (
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-semibold">Synchronisation fehlgeschlagen</p>
+                  <p className="break-words text-xs opacity-90">{syncError}</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {isCalendarError ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('household')}
+                      className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
+                    >
+                      Haushalt öffnen
+                    </button>
+                    {!isHAPanel && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('settings')}
+                        className="shrink-0 rounded-lg border border-rose-300 bg-white/80 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-white dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+                      >
+                        Verbindung prüfen
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
+                  >
+                    Verbindung prüfen
+                  </button>
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700"
-            >
-              Verbindung prüfen
-            </button>
-          </div>
-        )}
+          )
+        })()}
 
         {children}
       </main>

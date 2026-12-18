@@ -413,10 +413,61 @@ export class HAClient implements CalendarBackend {
     startIso: string,
     endIso: string,
   ): Promise<RawHACalendarEvent[]> {
+    const cleanId = entityId.trim().toLowerCase()
     const query = `start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
-    return this.requestJson<RawHACalendarEvent[]>(
-      `/api/calendars/${encodeURIComponent(entityId)}?${query}`,
-    )
+    try {
+      return await this.requestJson<RawHACalendarEvent[]>(
+        `/api/calendars/${encodeURIComponent(cleanId)}?${query}`,
+      )
+    } catch (restErr) {
+      const status = restErr instanceof HAClientError ? restErr.status : undefined
+      if (status === 400 || status === 404 || status === undefined) {
+        try {
+          const wsRes = await this.wsClient.sendCommand<{ events?: RawHACalendarEvent[] }>({
+            type: 'schichtplan/get_events',
+            entity_id: cleanId,
+            start: startIso,
+            end: endIso,
+          })
+          if (Array.isArray(wsRes?.events)) {
+            return wsRes.events
+          }
+        } catch (wsErr) {
+          const code =
+            wsErr && typeof wsErr === 'object' && 'code' in wsErr
+              ? String((wsErr as { code?: unknown }).code ?? '')
+              : ''
+          const wsMsg = wsErr instanceof Error ? wsErr.message : ''
+          if (
+            code === 'entity_not_found' ||
+            status === 400 ||
+            /nicht gefunden|not found/i.test(wsMsg)
+          ) {
+            throw new HAClientError(
+              `Kalender „${cleanId}“ wurde in Home Assistant nicht gefunden oder ist deaktiviert (HTTP 400). Bitte unter „Haushalt“ einen vorhandenen Kalender wählen oder neu anlegen.`,
+              400,
+              restErr instanceof HAClientError ? restErr.hint : undefined,
+            )
+          }
+        }
+      }
+      if (restErr instanceof HAClientError) {
+        if (!restErr.message.includes(cleanId)) {
+          throw new HAClientError(
+            `Kalender „${cleanId}“: ${restErr.message}`,
+            restErr.status,
+            restErr.hint,
+          )
+        }
+        throw restErr
+      }
+      throw new HAClientError(
+        restErr instanceof Error
+          ? `Kalender „${cleanId}“: ${restErr.message}`
+          : `Kalender „${cleanId}“ konnte nicht geladen werden.`,
+        status,
+      )
+    }
   }
 
   async createEvent(entityId: string, input: WriteEventInput): Promise<void> {

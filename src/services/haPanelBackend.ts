@@ -26,20 +26,67 @@ function isUnknownCommandError(err: unknown): boolean {
   return false
 }
 
-function toPanelError(err: unknown, fallback: string): Error {
+export type PanelErrorWithMeta = Error & { status?: number; code?: string }
+
+export function toPanelError(err: unknown, fallback: string): PanelErrorWithMeta {
   if (err instanceof Error && err.message) {
-    return err
+    return err as PanelErrorWithMeta
   }
   if (err && typeof err === 'object') {
-    const msg = (err as { message?: unknown }).message
-    if (typeof msg === 'string' && msg.trim()) {
-      return new Error(msg.trim())
+    const obj = err as {
+      message?: unknown
+      error?: unknown
+      status?: unknown
+      status_code?: unknown
+      statusCode?: unknown
+      code?: unknown
+      body?: unknown
     }
+    const rawStatus = obj.status_code ?? obj.statusCode ?? obj.status
+    const status =
+      typeof rawStatus === 'number' && Number.isFinite(rawStatus) ? rawStatus : undefined
+    const code = typeof obj.code === 'string' && obj.code.trim() ? obj.code.trim() : undefined
+
+    let detail = ''
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      detail = obj.message.trim()
+    } else if (typeof obj.error === 'string' && obj.error.trim()) {
+      detail = obj.error.trim()
+    } else if (typeof obj.body === 'string' && obj.body.trim()) {
+      detail = obj.body.trim().slice(0, 160)
+    } else if (obj.body && typeof obj.body === 'object') {
+      const bMsg = (obj.body as { message?: unknown }).message
+      if (typeof bMsg === 'string' && bMsg.trim()) {
+        detail = bMsg.trim()
+      }
+    }
+
+    const msg = status
+      ? detail && !detail.includes(String(status))
+        ? `Home Assistant API-Fehler (HTTP ${status}): ${detail}`
+        : `Home Assistant API-Fehler (HTTP ${status})`
+      : detail || fallback
+
+    const out: PanelErrorWithMeta = new Error(msg)
+    if (status !== undefined) out.status = status
+    if (code !== undefined) out.code = code
+    return out
   }
   if (typeof err === 'string' && err.trim()) {
     return new Error(err.trim())
   }
   return new Error(fallback)
+}
+
+function isEntityNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const candidate = err as { code?: unknown; message?: unknown }
+  if (candidate.code === 'entity_not_found') return true
+  if (typeof candidate.message === 'string') {
+    const lower = candidate.message.toLowerCase()
+    return lower.includes('nicht gefunden') || lower.includes('not found')
+  }
+  return false
 }
 
 interface HAPanelStatusWSResponse {
@@ -254,11 +301,44 @@ export class HAPanelBackend implements CalendarBackend {
     endIso: string,
   ): Promise<RawHACalendarEvent[]> {
     await this.bridge.waitForHass()
+    const cleanId = entityId.trim().toLowerCase()
     const query = `start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
-    return this.bridge.callApi<RawHACalendarEvent[]>(
-      'GET',
-      `calendars/${encodeURIComponent(entityId)}?${query}`,
-    )
+    try {
+      return await this.bridge.callApi<RawHACalendarEvent[]>(
+        'GET',
+        `calendars/${encodeURIComponent(cleanId)}?${query}`,
+      )
+    } catch (rawErr) {
+      const restErr = toPanelError(
+        rawErr,
+        `Kalender „${cleanId}“ konnte nicht geladen werden.`,
+      )
+      if (restErr.status === 400 || restErr.status === 404 || restErr.status === undefined) {
+        try {
+          const wsRes = await this.bridge.callWS<{ events?: RawHACalendarEvent[] }>({
+            type: 'schichtplan/get_events',
+            entity_id: cleanId,
+            start: startIso,
+            end: endIso,
+          })
+          if (Array.isArray(wsRes?.events)) {
+            return wsRes.events
+          }
+        } catch (wsErr) {
+          const panelWsErr = toPanelError(wsErr, '')
+          if (
+            restErr.status === 400 ||
+            isEntityNotFoundError(wsErr) ||
+            isEntityNotFoundError(panelWsErr)
+          ) {
+            throw new Error(
+              `Kalender „${cleanId}“ wurde in Home Assistant nicht gefunden oder ist deaktiviert (HTTP 400). Bitte unter „Haushalt“ einen vorhandenen Kalender wählen oder neu anlegen.`,
+            )
+          }
+        }
+      }
+      throw new Error(`Kalender „${cleanId}“: ${restErr.message}`)
+    }
   }
 
   async createEvent(entityId: string, input: WriteEventInput): Promise<void> {
@@ -375,18 +455,26 @@ export class HAPanelBackend implements CalendarBackend {
 
   async loadRemoteConfig(_configEntityId: string): Promise<AppConfig | null> {
     await this.bridge.waitForHass()
-    const res = await this.bridge.callWS<{ config?: AppConfig }>({
-      type: 'schichtplan/get_config',
-    })
-    return res?.config ?? null
+    try {
+      const res = await this.bridge.callWS<{ config?: AppConfig }>({
+        type: 'schichtplan/get_config',
+      })
+      return res?.config ?? null
+    } catch (err) {
+      throw toPanelError(err, 'Konfiguration konnte nicht aus Home Assistant geladen werden.')
+    }
   }
 
   async saveRemoteConfig(_configEntityId: string, config: AppConfig): Promise<void> {
     await this.bridge.waitForHass()
-    await this.bridge.callWS({
-      type: 'schichtplan/save_config',
-      config: config as unknown as Record<string, unknown>,
-    })
+    try {
+      await this.bridge.callWS({
+        type: 'schichtplan/save_config',
+        config: config as unknown as Record<string, unknown>,
+      })
+    } catch (err) {
+      throw toPanelError(err, 'Konfiguration konnte nicht in Home Assistant gespeichert werden.')
+    }
   }
 
   async listManagedCalendars(): Promise<ManagedCalendarInfo[]> {

@@ -262,6 +262,80 @@ describe('HAPanelBackend WebSocket & frontend bridge integration', () => {
     unsub()
     expect(unsubSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('falls back to schichtplan/get_events when callApi rejects with plain HTTP 400 object', async () => {
+    const { bridge, wsCalls } = createMockBridge()
+    bridge.callApi = vi.fn(async () => {
+      throw { error: 'Response error: 400', status_code: 400 }
+    })
+    const origCallWS = bridge.callWS
+    bridge.callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      wsCalls.push(msg)
+      if (msg.type === 'schichtplan/get_events') {
+        return {
+          events: [
+            {
+              uid: 'ws-ev-1',
+              summary: 'F - Frühschicht',
+              start: { dateTime: '2026-12-18T06:00:00+01:00' },
+              end: { dateTime: '2026-12-18T14:00:00+01:00' },
+            },
+          ],
+          entity_id: 'calendar.schicht_viktor',
+        }
+      }
+      return origCallWS(msg)
+    }) as unknown as typeof bridge.callWS
+
+    const backend = new HAPanelBackend(bridge)
+    const events = await backend.fetchEvents(
+      '  Calendar.Schicht_Viktor  ',
+      '2026-12-01T00:00:00Z',
+      '2026-12-31T23:59:59Z',
+    )
+
+    expect(events).toHaveLength(1)
+    expect(events[0].summary).toBe('F - Frühschicht')
+    const wsCall = wsCalls.find((m) => m.type === 'schichtplan/get_events')
+    expect(wsCall?.entity_id).toBe('calendar.schicht_viktor')
+  })
+
+  it('throws clear Haushalt diagnostic with entity ID when HTTP 400 and WS fallback fail', async () => {
+    const { bridge } = createMockBridge()
+    bridge.callApi = vi.fn(async () => {
+      throw { error: 'Response error: 400', status_code: 400 }
+    })
+    bridge.callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      if (msg.type === 'schichtplan/get_events') {
+        throw { code: 'entity_not_found', message: 'not found' }
+      }
+      return {}
+    }) as unknown as typeof bridge.callWS
+
+    const backend = new HAPanelBackend(bridge)
+    await expect(
+      backend.fetchEvents(
+        'calendar.fehlend',
+        '2026-12-01T00:00:00Z',
+        '2026-12-31T23:59:59Z',
+      ),
+    ).rejects.toThrow(/calendar\.fehlend.*HTTP 400.*Haushalt/i)
+
+    bridge.callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      if (msg.type === 'schichtplan/get_events') {
+        throw { code: 'unknown_command', message: 'Unknown command.' }
+      }
+      return {}
+    }) as unknown as typeof bridge.callWS
+
+    await expect(
+      backend.fetchEvents(
+        'calendar.veraltet',
+        '2026-12-01T00:00:00Z',
+        '2026-12-31T23:59:59Z',
+      ),
+    ).rejects.toThrow(/calendar\.veraltet.*HTTP 400.*Haushalt/i)
+  })
 })
 
 describe('loadStoredConnection auto-HA mode resolution', () => {

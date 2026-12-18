@@ -58,6 +58,7 @@ function createBlankPerson(): HouseholdPerson {
 export function HouseholdView() {
   const {
     config,
+    connection,
     statsYear,
     discoveredCalendars,
     discoveredPersons,
@@ -129,7 +130,7 @@ export function HouseholdView() {
   const handleSavePerson = () => {
     if (!editingPerson) return
     const name = editingPerson.name.trim()
-    const cal = editingPerson.calendarEntityId.trim()
+    const cal = editingPerson.calendarEntityId.trim().toLowerCase()
     if (!name || !cal.startsWith('calendar.') || cal.length <= 9) {
       addToast('error', 'Bitte Namen und eine gültige calendar.* Entitäts-ID angeben.')
       return
@@ -1056,64 +1057,107 @@ export function HouseholdView() {
                 ? `${formatHoursDe(ent.totalHours)} Urlaub`
                 : `${formatDaysDe(ent.totalDays, true)} Urlaub`
 
+            const calendarMissing =
+              connection.mode !== 'demo' &&
+              discoveredCalendars.length > 0 &&
+              (!person.calendarEntityId ||
+                !discoveredCalendars.some(
+                  (c) =>
+                    c.entityId.toLowerCase() ===
+                    person.calendarEntityId.trim().toLowerCase(),
+                ))
+
             return (
               <div
                 key={person.id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 dark:border-[#2C3038] dark:bg-[#191B1F]"
+                className={`flex flex-col gap-2.5 rounded-2xl border p-4 ${
+                  calendarMissing
+                    ? 'border-rose-300 bg-rose-50/40 dark:border-rose-900/70 dark:bg-rose-950/20'
+                    : 'border-[#E5E4DF] bg-[#FFFFFF] dark:border-[#2C3038] dark:bg-[#191B1F]'
+                }`}
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-                    style={{ backgroundColor: person.color }}
-                  >
-                    {person.initials}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold">{person.name}</div>
-                    <div className="truncate font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                      {person.calendarEntityId}
-                    </div>
-                    {person.personEntityId && (
-                      <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
-                        Präsenz: {person.personEntityId}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+                      style={{ backgroundColor: person.color }}
+                    >
+                      {person.initials}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold">{person.name}</div>
+                      <div
+                        className={`truncate font-mono text-xs ${
+                          calendarMissing
+                            ? 'font-semibold text-rose-700 dark:text-rose-300'
+                            : 'text-[#52525B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {person.calendarEntityId || 'Kein Kalender zugewiesen'}
                       </div>
-                    )}
-                    <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
-                      <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
-                      <span>
-                        {sollText} · {vacText}
-                      </span>
+                      {person.personEntityId && (
+                        <div className="truncate font-mono text-[11px] text-[#71717A] dark:text-[#71717A]">
+                          Präsenz: {person.personEntityId}
+                        </div>
+                      )}
+                      <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#F7F7F5] px-2 py-0.5 font-mono text-[11px] text-[#52525B] dark:bg-[#22252B] dark:text-[#A1A1AA]">
+                        <Clock className="h-3 w-3 text-[#2563EB] dark:text-[#60A5FA]" />
+                        <span>
+                          {sollText} · {vacText}
+                        </span>
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewPerson(false)
+                        setEditingPerson({
+                          ...person,
+                          workConfig: resolvePersonWorkConfig(person),
+                        })
+                      }}
+                      aria-label={`Bewohner ${person.name} bearbeiten`}
+                      className="rounded-lg border border-[#E5E4DF] p-2 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deletePerson(person.id)
+                        addToast('info', `Bewohner "${person.name}" entfernt.`)
+                      }}
+                      aria-label={`Bewohner ${person.name} löschen`}
+                      className="rounded-lg border border-[#E5E4DF] p-2 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsNewPerson(false)
-                      setEditingPerson({
-                        ...person,
-                        workConfig: resolvePersonWorkConfig(person),
-                      })
-                    }}
-                    aria-label={`Bewohner ${person.name} bearbeiten`}
-                    className="rounded-lg border border-[#E5E4DF] p-2 text-[#52525B] hover:bg-[#F7F7F5] dark:border-[#2C3038] dark:text-[#A1A1AA]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deletePerson(person.id)
-                      addToast('info', `Bewohner "${person.name}" entfernt.`)
-                    }}
-                    aria-label={`Bewohner ${person.name} löschen`}
-                    className="rounded-lg border border-[#E5E4DF] p-2 text-[#71717A] hover:border-rose-300 hover:text-rose-600 dark:border-[#2C3038]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                {calendarMissing && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/80 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
+                    <span>
+                      Kalender „<code className="font-mono">{person.calendarEntityId || '—'}</code>“ wurde in Home Assistant nicht gefunden (evtl. gelöscht, umbenannt oder deaktiviert).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewPerson(false)
+                        setEditingPerson({
+                          ...person,
+                          workConfig: resolvePersonWorkConfig(person),
+                        })
+                      }}
+                      className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                    >
+                      Kalender korrigieren
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}

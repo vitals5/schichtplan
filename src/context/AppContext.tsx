@@ -595,27 +595,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const nextEventsByCalendar: Record<string, CalendarShiftEvent[]> = {}
+      const calendarFailures: Array<{
+        personName: string
+        calendarEntityId: string
+        message: string
+      }> = []
 
       await Promise.all(
         config.persons.map(async (person) => {
           if (!person.calendarEntityId) return
-          const rawEvents = await backend.fetchEvents(
-            person.calendarEntityId,
-            activeWindowRange.startIso,
-            activeWindowRange.endIso,
-          )
-          const parsed: CalendarShiftEvent[] = []
-          for (const raw of rawEvents) {
-            const ev = rawHAEventToShiftEvent(
-              raw,
+          try {
+            const rawEvents = await backend.fetchEvents(
               person.calendarEntityId,
-              person.id,
-              config.timeZone,
-              config.profiles,
+              activeWindowRange.startIso,
+              activeWindowRange.endIso,
             )
-            if (ev) parsed.push(ev)
+            const parsed: CalendarShiftEvent[] = []
+            for (const raw of rawEvents) {
+              const ev = rawHAEventToShiftEvent(
+                raw,
+                person.calendarEntityId,
+                person.id,
+                config.timeZone,
+                config.profiles,
+              )
+              if (ev) parsed.push(ev)
+            }
+            nextEventsByCalendar[person.calendarEntityId] = parsed
+          } catch (personErr) {
+            const msg =
+              personErr instanceof Error && personErr.message
+                ? personErr.message
+                : `Kalender „${person.calendarEntityId}“ konnte nicht geladen werden.`
+            calendarFailures.push({
+              personName: person.name,
+              calendarEntityId: person.calendarEntityId,
+              message: msg,
+            })
+            const cached = eventsByCalendarRef.current[person.calendarEntityId]
+            if (cached) {
+              nextEventsByCalendar[person.calendarEntityId] = cached
+            }
           }
-          nextEventsByCalendar[person.calendarEntityId] = parsed
         }),
       )
 
@@ -656,10 +677,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Optional Stage-2 sensor lookup failure must not block planner sync
       }
 
-      const nowIso = new Date().toISOString()
-      lastSyncAtMsRef.current = Date.now()
-      setSyncStatus('synced')
-      setLastSyncedAt(nowIso)
+      if (calendarFailures.length > 0) {
+        const combined =
+          calendarFailures.length === 1
+            ? `${calendarFailures[0].personName}: ${calendarFailures[0].message}`
+            : calendarFailures.map((f) => `${f.personName}: ${f.message}`).join(' · ')
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
+        setSyncError(combined)
+      } else {
+        const nowIso = new Date().toISOString()
+        lastSyncAtMsRef.current = Date.now()
+        setSyncStatus('synced')
+        setLastSyncedAt(nowIso)
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Kalender konnten nicht geladen werden'
       setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
@@ -700,23 +730,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await Promise.all(
           config.persons.map(async (person) => {
             if (!person.calendarEntityId) return
-            const rawEvents = await backend.fetchEvents(
-              person.calendarEntityId,
-              startIso,
-              endIso,
-            )
-            const parsed: CalendarShiftEvent[] = []
-            for (const raw of rawEvents) {
-              const ev = rawHAEventToShiftEvent(
-                raw,
+            try {
+              const rawEvents = await backend.fetchEvents(
                 person.calendarEntityId,
-                person.id,
-                config.timeZone,
-                config.profiles,
+                startIso,
+                endIso,
               )
-              if (ev) parsed.push(ev)
+              const parsed: CalendarShiftEvent[] = []
+              for (const raw of rawEvents) {
+                const ev = rawHAEventToShiftEvent(
+                  raw,
+                  person.calendarEntityId,
+                  person.id,
+                  config.timeZone,
+                  config.profiles,
+                )
+                if (ev) parsed.push(ev)
+              }
+              nextYearEvents[person.calendarEntityId] = parsed
+            } catch {
+              const cachedYear = yearEventsByCalendarRef.current[person.calendarEntityId]
+              if (cachedYear) {
+                nextYearEvents[person.calendarEntityId] = cachedYear
+              }
             }
-            nextYearEvents[person.calendarEntityId] = parsed
           }),
         )
 

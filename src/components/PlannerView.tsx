@@ -247,9 +247,6 @@ export function PlannerView() {
       {/* Household Empty-House Forecast Preview Bar */}
       <PresenceForecastBar />
 
-      {/* Work Hours, Target & Vacation/Sick Summary Bar */}
-      <WorkSummaryBar />
-
       {/* Paint Mode Dock */}
       <StampDock />
 
@@ -266,6 +263,9 @@ export function PlannerView() {
       ) : (
         <WeekView onSelectDay={(d) => setDetailDate(d)} />
       )}
+
+      {/* Work Hours, Target & Vacation/Sick Summary Bar */}
+      <WorkSummaryBar />
 
       {/* Modals */}
       {detailDate && (

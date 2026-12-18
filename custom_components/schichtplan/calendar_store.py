@@ -188,6 +188,89 @@ def pick_current_or_next_event(
     return deepcopy(upcoming[0][2])
 
 
+def record_to_api_event_dict(rec: dict[str, Any]) -> dict[str, Any]:
+    """Convert a stored calendar record dict into HA REST RawHACalendarEvent shape."""
+    all_day = bool(rec.get("all_day"))
+    raw_start = str(rec.get("start") or "")
+    raw_end = str(rec.get("end") or "")
+    if all_day:
+        start_d_str = raw_start[:10]
+        end_d_str = raw_end[:10]
+        if end_d_str <= start_d_str:
+            end_d_str = (date.fromisoformat(start_d_str) + timedelta(days=1)).isoformat()
+        start_obj: dict[str, str] = {"date": start_d_str}
+        end_obj: dict[str, str] = {"date": end_d_str}
+    else:
+        start_obj = {"dateTime": raw_start}
+        end_obj = {"dateTime": raw_end or raw_start}
+
+    payload: dict[str, Any] = {
+        "summary": str(rec.get("summary") or ""),
+        "start": start_obj,
+        "end": end_obj,
+    }
+    if rec.get("description") is not None:
+        payload["description"] = str(rec["description"])
+    if rec.get("location") is not None:
+        payload["location"] = str(rec["location"])
+    if rec.get("uid"):
+        payload["uid"] = str(rec["uid"])
+    if rec.get("recurrence_id"):
+        payload["recurrence_id"] = str(rec["recurrence_id"])
+    return payload
+
+
+def _encode_event_bound(val: Any) -> dict[str, str]:
+    if isinstance(val, dict):
+        if "dateTime" in val:
+            return {"dateTime": str(val["dateTime"])}
+        if "date" in val:
+            return {"date": str(val["date"])[:10]}
+    if isinstance(val, datetime):
+        return {"dateTime": val.isoformat()}
+    if isinstance(val, date):
+        return {"date": val.isoformat()}
+    raw = str(val or "").strip()
+    if "T" in raw or " " in raw:
+        return {"dateTime": raw}
+    return {"date": raw[:10]}
+
+
+def serialize_calendar_event(event: Any) -> dict[str, Any]:
+    """Serialize a HA CalendarEvent object or service dict to RawHACalendarEvent shape."""
+    if isinstance(event, dict):
+        raw_start = event.get("start")
+        raw_end = event.get("end")
+        summary = event.get("summary")
+        description = event.get("description")
+        location = event.get("location")
+        uid = event.get("uid")
+        recurrence_id = event.get("recurrence_id")
+    else:
+        raw_start = getattr(event, "start", None)
+        raw_end = getattr(event, "end", None)
+        summary = getattr(event, "summary", "")
+        description = getattr(event, "description", None)
+        location = getattr(event, "location", None)
+        uid = getattr(event, "uid", None)
+        recurrence_id = getattr(event, "recurrence_id", None)
+
+    payload: dict[str, Any] = {
+        "summary": str(summary or ""),
+        "start": _encode_event_bound(raw_start),
+        "end": _encode_event_bound(raw_end),
+    }
+    if description is not None:
+        payload["description"] = str(description)
+    if location is not None:
+        payload["location"] = str(location)
+    if uid:
+        payload["uid"] = str(uid)
+    if recurrence_id:
+        payload["recurrence_id"] = str(recurrence_id)
+    return payload
+
+
 class CalendarDataModel:
     """Pure in-memory container for SchichtPlan-managed calendars and their events."""
 

@@ -2,14 +2,32 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
+from homeassistant.components.calendar import CalendarEntity
+
+try:
+    from homeassistant.components.calendar.const import (
+        DATA_COMPONENT as CALENDAR_DATA_COMPONENT,
+    )
+except ImportError:  # pragma: no cover
+    CALENDAR_DATA_COMPONENT = "calendar"
+
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
+from .calendar_store import (
+    filter_events_in_range,
+    record_to_api_event_dict,
+    serialize_calendar_event,
+)
 from .const import DOMAIN, EVENT_CONFIG_UPDATED
 
 _WS_REGISTERED_KEY = f"{DOMAIN}_ws_registered"
@@ -36,6 +54,7 @@ def async_register_websocket_handlers(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_list_calendars)
     websocket_api.async_register_command(hass, ws_create_calendar)
     websocket_api.async_register_command(hass, ws_delete_calendar)
+    websocket_api.async_register_command(hass, ws_get_events)
     hass.data[_WS_REGISTERED_KEY] = True
 
 
@@ -219,3 +238,149 @@ async def ws_delete_calendar(
 
     await coordinator.async_refresh_listeners_and_data()
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "schichtplan/get_events",
+        vol.Required("entity_id"): str,
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_get_events(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return calendar events over WebSocket (fallback when REST /api/calendars fails)."""
+    entity_id = str(msg["entity_id"]).strip().lower()
+    if not entity_id.startswith("calendar."):
+        connection.send_error(
+            msg["id"],
+            "invalid_format",
+            f"Ungültige Kalender-Entität '{entity_id}' (erwartet calendar.*).",
+        )
+        return
+
+    if not connection.user.permissions.check_entity(entity_id, POLICY_READ):
+        connection.send_error(
+            msg["id"],
+            "unauthorized",
+            f"Kein Lesezugriff auf {entity_id}.",
+        )
+        return
+
+    def _parse_iso(raw: str) -> datetime | None:
+        cleaned = raw.strip()
+        parsed = dt_util.parse_datetime(cleaned)
+        if parsed is None:
+            if cleaned.endswith("Z"):
+                cleaned = cleaned[:-1] + "+00:00"
+            try:
+                parsed = datetime.fromisoformat(cleaned)
+            except ValueError:
+                return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+        return dt_util.as_local(parsed)
+
+    start_dt = _parse_iso(str(msg["start"]))
+    end_dt = _parse_iso(str(msg["end"]))
+    if start_dt is None or end_dt is None or start_dt > end_dt:
+        connection.send_error(
+            msg["id"],
+            "invalid_format",
+            "Ungültiger Zeitraum (start / end).",
+        )
+        return
+
+    # 1. Resolve directly from HA calendar EntityComponent
+    component = hass.data.get(CALENDAR_DATA_COMPONENT) or hass.data.get("calendar")
+    entity = (
+        component.get_entity(entity_id)
+        if component is not None and hasattr(component, "get_entity")
+        else None
+    )
+    if isinstance(entity, CalendarEntity):
+        try:
+            events = await entity.async_get_events(hass, start_dt, end_dt)
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(
+                msg["id"],
+                "calendar_error",
+                f"Fehler beim Lesen von '{entity_id}': {err}",
+            )
+            return
+        connection.send_result(
+            msg["id"],
+            {
+                "events": [serialize_calendar_event(ev) for ev in events],
+                "entity_id": entity_id,
+            },
+        )
+        return
+
+    # 2. Check SchichtPlan's own calendar store by entity_id or slug
+    entry = _get_loaded_entry(hass)
+    if entry is not None:
+        cal_store = entry.runtime_data.calendar_store
+        rec = cal_store.get_record(entity_id)
+        if rec is not None:
+            tz_name = str(
+                entry.runtime_data.store.config.get("timeZone")
+                or hass.config.time_zone
+                or "Europe/Berlin"
+            )
+            try:
+                tz = ZoneInfo(tz_name)
+            except Exception:  # noqa: BLE001
+                tz = ZoneInfo("Europe/Berlin")
+            filtered = filter_events_in_range(
+                list(rec.get("events", [])), start_dt, end_dt, tz
+            )
+            connection.send_result(
+                msg["id"],
+                {
+                    "events": [record_to_api_event_dict(ev) for ev in filtered],
+                    "entity_id": str(rec.get("entity_id") or entity_id),
+                },
+            )
+            return
+
+    # 3. Fallback: if entity state exists in HA, query calendar.get_events service
+    if hass.states.get(entity_id) is not None:
+        try:
+            resp = await hass.services.async_call(
+                "calendar",
+                "get_events",
+                {
+                    "start_date_time": start_dt.isoformat(),
+                    "end_date_time": end_dt.isoformat(),
+                },
+                target={"entity_id": [entity_id]},
+                blocking=True,
+                return_response=True,
+            )
+            raw_list = (
+                list((resp.get(entity_id) or {}).get("events", []))
+                if isinstance(resp, dict)
+                else []
+            )
+            connection.send_result(
+                msg["id"],
+                {
+                    "events": [serialize_calendar_event(ev) for ev in raw_list],
+                    "entity_id": entity_id,
+                },
+            )
+            return
+        except Exception:  # noqa: BLE001
+            pass
+
+    connection.send_error(
+        msg["id"],
+        "entity_not_found",
+        f"Kalender-Entität '{entity_id}' wurde in Home Assistant nicht gefunden (gelöscht, umbenannt oder deaktiviert).",
+    )
