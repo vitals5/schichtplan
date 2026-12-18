@@ -26,3 +26,13 @@ node_modules
 # Python cache
 __pycache__/
 *.pyc
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+android/keystore.properties
+android/*.jks
+android/*.keystore
+android/captures/

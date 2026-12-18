@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SchichtPlan</string>
+
+    <!-- App Shortcuts -->
+    <string name="shortcut_settings_short">Einstellungen</string>
+    <string name="shortcut_settings_long">App-Einstellungen öffnen</string>
+
+    <!-- Settings / Setup -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_setup_title">SchichtPlan einrichten</string>
+    <string name="settings_nav_back_desc">Zurück</string>
+    <string name="settings_companion_detected_title">Home Assistant Companion App erkannt</string>
+    <string name="settings_companion_detected_desc">Paket %1$s ist installiert. Deep-Link-Start ohne doppelten Login ist verfügbar.</string>
+    <string name="settings_companion_missing_title">Companion App nicht installiert</string>
+    <string name="settings_companion_missing_desc">Die offizielle Home Assistant Companion App wurde nicht gefunden. SchichtPlan startet direkt in der integrierten WebView.</string>
+
+    <string name="settings_section_connection">Home-Assistant-Verbindung</string>
+    <string name="settings_url_hint">Home Assistant URL (HTTPS)</string>
+    <string name="settings_url_placeholder">https://ha.deine-domain.de</string>
+    <string name="settings_url_helper">Erforderlich für WebView-Betrieb und automatischen Fallback (nur HTTPS).</string>
+    <string name="settings_url_helper_optional_companion">Optional bei installiertem Companion: ermöglicht den automatischen WebView-Fallback.</string>
+    <string name="settings_panel_path_hint">Panel-Pfad</string>
+    <string name="settings_panel_path_helper">Standard für das integrierte Home-Assistant-Subpanel ist /schichtplan.</string>
+
+    <string name="settings_section_mode">Startmodus</string>
+    <string name="settings_mode_companion_title">Companion App mit WebView-Fallback (empfohlen)</string>
+    <string name="settings_mode_companion_desc">Öffnet das Subpanel direkt in der HA Companion App ohne doppelten Login. Fehlt die Companion App, wird automatisch die WebView genutzt.</string>
+    <string name="settings_mode_webview_title">Eingebettete WebView</string>
+    <string name="settings_mode_webview_desc">Lädt das Subpanel direkt im Vollbild über deinen normalen Home-Assistant-Login.</string>
+    <string name="settings_server_name_hint">Companion-Servername (optional)</string>
+    <string name="settings_server_name_helper">Nur nötig, wenn in der Companion App mehrere HA-Server eingerichtet sind (z. B. Zuhause oder default).</string>
+
+    <string name="settings_save_and_open">Speichern &amp; öffnen</string>
+    <string name="settings_save_only">Einstellungen speichern</string>
+
+    <string name="settings_section_session">Sitzung &amp; Datenschutz</string>
+    <string name="settings_clear_session_btn">WebView-Sitzung &amp; Cookies zurücksetzen</string>
+    <string name="settings_clear_session_confirm_title">Sitzung zurücksetzen?</string>
+    <string name="settings_clear_session_confirm_msg">Alle gespeicherten Cookies und lokalen Webdaten werden gelöscht. Beim nächsten Aufruf der WebView ist eine erneute Anmeldung in Home Assistant erforderlich.</string>
+    <string name="settings_clear_session_confirm_pos">Zurücksetzen</string>
+    <string name="settings_clear_session_confirm_neg">Abbrechen</string>
+    <string name="settings_clear_session_done">WebView-Sitzung und Cookies wurden gelöscht.</string>
+
+    <string name="settings_tip_access">Tipp: Im Vollbildmodus öffnest du das Schnellmenü per langem Druck auf den oberen Bildschirmrand, Drei-Finger-Tipp oder langem Druck auf das App-Icon.</string>
+    <string name="settings_version_format">SchichtPlan Android v%1$s</string>
+
+    <!-- Validation errors -->
+    <string name="error_url_empty">Bitte gib eine Home-Assistant-URL ein.</string>
+    <string name="error_url_not_https">Nur sichere HTTPS-URLs (https://…) werden unterstützt.</string>
+    <string name="error_url_invalid">Bitte gib eine gültige URL ein (z. B. https://ha.deine-domain.de).</string>
+    <string name="error_url_missing_host">Die URL muss einen gültigen Hostnamen enthalten.</string>
+
+    <!-- Quick Menu -->
+    <string name="quick_menu_trigger_desc">Schnellmenü (lang drücken)</string>
+    <string name="quick_menu_title">SchichtPlan Schnellmenü</string>
+    <string name="quick_menu_reload">Seite neu laden</string>
+    <string name="quick_menu_go_panel">Zum SchichtPlan-Panel</string>
+    <string name="quick_menu_open_companion">In Companion App öffnen</string>
+    <string name="quick_menu_open_settings">Einstellungen öffnen</string>
+
+    <!-- WebView & Error Overlay -->
+    <string name="error_retry">Erneut versuchen</string>
+    <string name="error_open_settings">Einstellungen</string>
+    <string name="error_open_companion">In Companion App öffnen</string>
+    <string name="error_target_url">Ziel-URL: %1$s</string>
+    <string name="error_code_label">Code: %1$s</string>
+
+    <!-- Runtime messages -->
+    <string name="msg_insecure_blocked">Unsichere Verbindung (HTTP oder lokaler Zugriff) wurde aus Sicherheitsgründen blockiert.</string>
+    <string name="msg_no_external_app">Keine passende App zum Öffnen dieses Links gefunden.</string>
+    <string name="msg_companion_launch_failed">Companion App konnte nicht gestartet werden – wechsle zur WebView.</string>
+    <string name="msg_download_started">Download gestartet: %1$s</string>
+    <string name="msg_download_unsupported">Direkter Download für diesen Linktyp wird im Browser/Panel nicht unterstützt.</string>
+    <string name="msg_download_failed">Download konnte nicht gestartet werden.</string>
+    <string name="msg_file_chooser_failed">Dateiauswahl konnte nicht geöffnet werden.</string>
+    <string name="msg_quick_menu_hint">Tipp: Für Einstellungen oder Reload oben lange drücken oder 3-Finger-Tipp nutzen.</string>
+    <string name="msg_quick_menu_hint_action">OK</string>
+</resources>

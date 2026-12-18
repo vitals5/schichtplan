@@ -2,8 +2,9 @@
 
 [![HACS Custom Repository](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=vitals5&repository=schichtplan-pwa&category=integration)
 [![Integration einrichten](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=schichtplan)
+[![Android APK Release](https://img.shields.io/github/v/release/vitals5/schichtplan-pwa?label=Android%20APK&logo=android)](https://github.com/vitals5/schichtplan-pwa/releases/latest)
 
-Plattformübergreifender **Schicht-, Urlaubs- und Abwesenheitsplaner** für Mehrpersonen-Haushalte direkt als **Home Assistant Custom Integration (HACS / Marketplace)** mit integriertem **Sidebar-Panel** – sowie optional zusätzlich nutzbar über GitHub Pages (`https://vitals5.github.io/schichtplan-pwa/`).
+Plattformübergreifender **Schicht-, Urlaubs- und Abwesenheitsplaner** für Mehrpersonen-Haushalte direkt als **Home Assistant Custom Integration (HACS / Marketplace)** mit integriertem **Sidebar-Panel**, nativer **Android-App (APK)** für das Subpanel sowie optional zusätzlich nutzbar über GitHub Pages (`https://vitals5.github.io/schichtplan-pwa/`).
 
 ---
 
@@ -90,6 +91,21 @@ actions:
 
 ---
 
+## Android-App (APK für das Home-Assistant-Subpanel)
+
+Für Android-Geräte (**Android 8.0+ / API 26+**) steht unter [**GitHub Releases**](https://github.com/vitals5/schichtplan-pwa/releases/latest) eine signierte, schlanke APK (`schichtplan-v1.8.0.apk`) bereit, die das integrierte Home-Assistant-Subpanel (`/schichtplan`) direkt als eigenständige App öffnet. Voraussetzung ist ein per **HTTPS** erreichbarer Home-Assistant-Server (z. B. Nabu Casa, Reverse Proxy oder Cloudflare Tunnel).
+
+### 2-stufiges Startkonzept
+- **Modus A (Standard – Companion-App-Bridge):** Ist die offizielle Home Assistant Companion App (`io.homeassistant.companion.android`) installiert, startet die APK das Subpanel per Deep Link (`homeassistant://navigate/schichtplan`) ohne doppelten Login. Fehlt die Companion App, erfolgt automatisch der Wechsel in Modus B.
+- **Modus B (Vollbild-WebView):** Lädt `https://<ha-host>/schichtplan` direkt Same-Origin ohne Browser-Adressleiste – **ohne CORS-Konfiguration** und **ohne Long-Lived Access Token**, mit persistentem regulärem Home-Assistant-Login.
+
+### Sicherheit & Bedienung im Vollbild
+- **HTTPS-only & strenge TLS-Prüfung:** Klartext-HTTP und fehlerhafte SSL-Zertifikate werden nicht umgangen (`usesCleartextTraffic="false"`, `allowBackup="false"`).
+- **Vollbild-Schnellmenü & Einstellungen:** Erreichbar über **langen Druck auf den oberen Bildschirmrand**, **Drei-Finger-Tipp** oder den App-Icon-Shortcut (*App-Einstellungen öffnen*).
+- **Eigene APK mit fester Standard-URL bauen:** Anleitung im [Android-README](https://github.com/vitals5/schichtplan-pwa/blob/main/android/README.md) (z. B. `-PHA_BASE_URL=https://ha.deine-domain.de`).
+
+---
+
 ## Optional: Zusätzliche Standalone-PWA über GitHub Pages
 
 Die App bleibt parallel auch als installierbare PWA unter **https://vitals5.github.io/schichtplan-pwa/** verfügbar. Für diese externe Variante (außerhalb des Home-Assistant-Panels) werden ein Long-Lived Access Token sowie CORS in der `configuration.yaml` benötigt:
@@ -112,4 +128,8 @@ npm run test       # Vitest Unit-Tests
 npm run build      # Produktions-Build für GitHub Pages / PWA
 npm run build:ha   # Eingebettetes Panel-Bundle nach custom_components/schichtplan/frontend/dist/
 python3 -m unittest discover -s tests -v
+
+# Android-App (im Unterordner android/)
+cd android
+./gradlew testDebugUnitTest lintDebug assembleRelease
 ```

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sp_background">#111214</color>
+    <color name="sp_surface">#191B1F</color>
+    <color name="sp_surface_container">#22252B</color>
+    <color name="sp_primary">#60A5FA</color>
+    <color name="sp_on_primary">#0B1220</color>
+    <color name="sp_primary_container">#1E3A8A</color>
+    <color name="sp_on_primary_container">#DBEAFE</color>
+    <color name="sp_on_surface">#F4F4F5</color>
+    <color name="sp_on_surface_variant">#A1A1AA</color>
+    <color name="sp_outline">#3F3F46</color>
+    <color name="sp_outline_variant">#2C3038</color>
+    <color name="sp_error">#F87171</color>
+    <color name="sp_on_error">#450A0A</color>
+    <color name="sp_error_container">#450A0A</color>
+    <color name="sp_on_error_container">#FECACA</color>
+    <color name="sp_success">#34D399</color>
+    <color name="sp_success_container">#064E3B</color>
+    <color name="sp_on_success_container">#A7F3D0</color>
+    <color name="quick_menu_pill">#66A1A1AA</color>
+    <color name="sp_splash_bg">#18181B</color>
+</resources>

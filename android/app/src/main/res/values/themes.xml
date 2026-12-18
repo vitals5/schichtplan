@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SchichtPlan" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/sp_primary</item>
+        <item name="colorOnPrimary">@color/sp_on_primary</item>
+        <item name="colorPrimaryContainer">@color/sp_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/sp_on_primary_container</item>
+        <item name="android:colorBackground">@color/sp_background</item>
+        <item name="colorSurface">@color/sp_background</item>
+        <item name="colorSurfaceContainerLowest">@color/sp_surface</item>
+        <item name="colorSurfaceContainerLow">@color/sp_surface</item>
+        <item name="colorSurfaceContainer">@color/sp_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/sp_surface_container</item>
+        <item name="colorOnSurface">@color/sp_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/sp_on_surface_variant</item>
+        <item name="colorOutline">@color/sp_outline</item>
+        <item name="colorOutlineVariant">@color/sp_outline_variant</item>
+        <item name="colorError">@color/sp_error</item>
+        <item name="colorOnError">@color/sp_on_error</item>
+        <item name="colorErrorContainer">@color/sp_error_container</item>
+        <item name="colorOnErrorContainer">@color/sp_on_error_container</item>
+    </style>
+
+    <style name="Theme.SchichtPlan.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/sp_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.SchichtPlan</item>
+    </style>
+</resources>
