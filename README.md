@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="custom_components/schichtplan/brand/icon.png" alt="SchichtPlan Logo" width="96" />
+</p>
+
 # SchichtPlan
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
@@ -5,6 +9,10 @@
 [![Latest Release](https://img.shields.io/github/v/release/vitals5/schichtplan)](https://github.com/vitals5/schichtplan/releases/latest)
 
 **SchichtPlan** is a Home Assistant custom integration with an embedded sidebar panel and a lightweight native Android app for household shift scheduling, working-time & vacation tracking, and calendar-based occupancy detection.
+
+<p align="center">
+  <img src="docs/screenshot.jpg" alt="SchichtPlan Planner Screenshot" width="340" />
+</p>
 
 ---
 
@@ -78,79 +86,6 @@ A lightweight native Kotlin Android APK (`minSdk 26`, `targetSdk 35`, signed rel
 - **Bilingual (`en` / `de`)** — Follows system and Android 13+ per-app language settings via `localeConfig`.
 
 See [`android/README.md`](android/README.md) for setup details, quick-menu gestures, Gradle build instructions, and APK signing.
-
----
-
-## Home Assistant Entities & Automation Example
-
-The integration exposes native presence and threshold entities that you can use in your own automations (climate, lighting, alarm, covers, notifications).
-
-| Entity | Description |
-| --- | --- |
-| `sensor.schichtplan_presence_status` | Presence state: `Anwesend`, `Abwesend`, `Rueckkehr_bald`, or `Urlaub_abwesend` (with attributes for reason & timing) |
-| `binary_sensor.schichtplan_house_planned_empty` | `on` when all shift calendars + commute buffers indicate nobody is scheduled home |
-| `binary_sensor.schichtplan_anyone_real_home` | `on` when at least one mapped `person.*` entity is `home` (always takes priority) |
-| `sensor.schichtplan_next_departure` | Timestamp of the next scheduled departure (including outbound commute) |
-| `sensor.schichtplan_next_return` | Timestamp of the next scheduled return (including return commute) |
-| `sensor.schichtplan_empty_phase_duration` | Duration of the current or next empty window in minutes |
-| `number.schichtplan_min_absence_duration` | Minimum absence duration in minutes before switching away from `Anwesend` |
-| `number.schichtplan_return_lead_time` | Lead time in minutes before return to switch to `Rueckkehr_bald` |
-| `number.schichtplan_vacation_threshold` | Absence threshold in hours before switching to `Urlaub_abwesend` |
-
-> **Note on state values:** To keep existing Home Assistant automations stable across language switches, the internal state enum values of `sensor.schichtplan_presence_status` remain `Anwesend` (Present), `Abwesend` (Away), `Rueckkehr_bald` (Returning soon), and `Urlaub_abwesend` (Vacation away). The UI translates these labels automatically.
-
-### Example Automation (`automations.yaml`)
-
-```yaml
-alias: "Climate: Shift-aware heating mode"
-description: "Lower heating when scheduled empty and preheat before returning"
-trigger:
-  - platform: state
-    entity_id: sensor.schichtplan_presence_status
-action:
-  - choose:
-      - conditions:
-          - condition: state
-            entity_id: sensor.schichtplan_presence_status
-            state: "Anwesend"
-        sequence:
-          - service: climate.set_preset_mode
-            target:
-              entity_id: climate.living_room
-            data:
-              preset_mode: comfort
-      - conditions:
-          - condition: state
-            entity_id: sensor.schichtplan_presence_status
-            state: "Rueckkehr_bald"
-        sequence:
-          - service: climate.set_preset_mode
-            target:
-              entity_id: climate.living_room
-            data:
-              preset_mode: comfort
-      - conditions:
-          - condition: state
-            entity_id: sensor.schichtplan_presence_status
-            state: "Abwesend"
-        sequence:
-          - service: climate.set_preset_mode
-            target:
-              entity_id: climate.living_room
-            data:
-              preset_mode: eco
-      - conditions:
-          - condition: state
-            entity_id: sensor.schichtplan_presence_status
-            state: "Urlaub_abwesend"
-        sequence:
-          - service: climate.set_preset_mode
-            target:
-              entity_id: climate.living_room
-            data:
-              preset_mode: away
-mode: single
-```
 
 ---
 
