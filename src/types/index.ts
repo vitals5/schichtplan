@@ -104,6 +104,10 @@ export interface ShiftEventDescriptionPayload {
 }
 
 export interface CalendarShiftEvent {
+  ruleId?: string
+  color?: string
+  suppressedBy?: string
+  entryType?: ShiftEntryType
   /** Composite client ID (uid or entityId+start+summary) */
   id: string
   uid?: string
@@ -137,6 +141,11 @@ export interface CalendarShiftEvent {
 }
 
 export interface OverlayEvent {
+  location?: string
+  startTime?: string
+  endTime?: string
+  startTimestampMs?: number
+  endTimestampMs?: number
   id: string
   calendarEntityId: string
   calendarName: string
@@ -171,6 +180,8 @@ export type PresenceStatus =
   | 'Urlaub_abwesend'
 
 export interface AppConfig {
+  rules?: ShiftRule[]
+  holidayRegion?: HolidayRegion
   version: 1
   timeZone: string
   profiles: ShiftProfile[]
@@ -305,3 +316,36 @@ export interface ManagedCalendarInfo {
   supportedFeatures?: number
 }
 
+
+export type ShiftEntryType = 'shift' | 'special_shift' | 'absence'
+export type HolidayRegion = Exclude<
+  Parameters<typeof import('feiertagejs').getHolidays>[1],
+  'ALL' | 'AUGSBURG'
+>
+
+export interface RecurrenceRule {
+  frequency: 'daily' | 'weekly'
+  interval: number
+  byWeekday?: number[]
+  until?: string
+  skipHolidays?: boolean
+  /** Preserve the original seven-day blocks after a mid-cycle split. */
+  anchor?: string
+}
+
+export interface ShiftRule {
+  id: string
+  personId: string
+  profileId?: string
+  type: ShiftEntryType
+  title: string
+  shortCode: string
+  color: string
+  startDate: string
+  startTime?: string
+  endTime?: string
+  recurrence?: RecurrenceRule
+  exdates?: string[]
+  /** A replacement is itself an editable one-off rule. */
+  parentRuleId?: string
+}

@@ -447,6 +447,10 @@ class SchichtPlanStore:
             merged["persons"] = deepcopy(raw["persons"])
         if isinstance(raw.get("overlays"), list):
             merged["overlays"] = deepcopy(raw["overlays"])
+        if isinstance(raw.get("rules"), list):
+            merged["rules"] = deepcopy(raw["rules"])
+        if isinstance(raw.get("holidayRegion"), str):
+            merged["holidayRegion"] = raw["holidayRegion"]
         if isinstance(raw.get("rotationPatterns"), list) and raw["rotationPatterns"]:
             merged["rotationPatterns"] = deepcopy(raw["rotationPatterns"])
         if isinstance(raw.get("configSyncEntityId"), str):

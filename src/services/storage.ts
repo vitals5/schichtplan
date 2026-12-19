@@ -1,3 +1,4 @@
+import { migratePlan } from '../utils/rules'
 import {
   createDefaultAppConfig,
   createDefaultConnectionConfig,
@@ -134,6 +135,7 @@ export function normalizeAppConfig(raw?: Partial<AppConfig> | null): AppConfig {
 
   return {
     version: 1,
+    ...migratePlan(raw),
     timeZone: typeof raw.timeZone === 'string' && raw.timeZone ? raw.timeZone : defaults.timeZone,
     profiles: rawProfiles.map((p) => {
       const category = inferProfileCategory(p)

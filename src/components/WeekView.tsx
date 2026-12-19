@@ -1,5 +1,6 @@
+import { OverlayBadges } from './CalendarOverlay'
 import { useMemo, useRef, type PointerEvent } from 'react'
-import { Car, Home, Moon, Plus, Sparkles } from 'lucide-react'
+import { Car, Home, Moon, Plus } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { CalendarShiftEvent, HouseholdPerson, ShiftProfile } from '../types'
 import { hexToRgba } from '../utils/colors'
@@ -25,6 +26,8 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
     currentDate,
     scopeMode,
     selectedPersonId,
+    setSelectedPersonId,
+    displayEvents,
     eventsByCalendar,
     overlayEvents,
     paintMode,
@@ -99,6 +102,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
       void stampDay(personId || activePaintPersonId || '', dateStr)
       return
     }
+    setSelectedPersonId(personId)
     onSelectDay(dateStr)
   }
 
@@ -157,19 +161,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                     {formatDateShort(cell.dateStr, language)}
                   </span>
                 </button>
-                {dayOverlays.map((ov) => (
-                  <span
-                    key={ov.id}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: hexToRgba(ov.color, 0.14),
-                      color: ov.color,
-                    }}
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    {ov.summary}
-                  </span>
-                ))}
+                <OverlayBadges events={dayOverlays} date={cell.dateStr} persons={visiblePersons}/>
               </div>
 
               <div className="flex items-center gap-2">
@@ -190,17 +182,19 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
             {/* Person Rows */}
             <div className="divide-y divide-[#E5E4DF] dark:divide-[#2C3038]">
               {visiblePersons.map((person) => {
-                const allEvents = eventsByCalendar[person.calendarEntityId] ?? []
+                const allEvents = displayEvents[person.calendarEntityId] ?? []
                 const owned: CalendarShiftEvent[] = allEvents.filter((ev) =>
                   doesEventOwnDate(ev, cell.dateStr),
                 )
-                const tails = allEvents.filter(
-                  (ev) =>
-                    !ev.isAllDay &&
-                    ev.isNightShift &&
-                    ev.startDate === prevDate &&
-                    ev.endDate === cell.dateStr,
-                )
+                const tails = allEvents
+                  .filter((ev) => !ev.suppressedBy)
+                  .filter(
+                    (ev) =>
+                      !ev.isAllDay &&
+                      ev.isNightShift &&
+                      ev.startDate === prevDate &&
+                      ev.endDate === cell.dateStr,
+                  )
 
                 return (
                   <div
@@ -249,11 +243,11 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
 
                         {owned.map((ev) => {
                           const chipColor =
-                            profileMap.get(ev.profileId)?.color ?? person.color
+                            ev.color ?? profileMap.get(ev.profileId)?.color ?? person.color
                           return (
                             <div
                               key={ev.id}
-                              className="mt-0.5 flex flex-wrap items-center gap-2 text-xs"
+                              className={`mt-0.5 flex flex-wrap items-center gap-2 text-xs ${ev.suppressedBy?'opacity-50 grayscale line-through':''}`}
                             >
                               <span
                                 className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold"
@@ -293,7 +287,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                       {/* Overnight tail from prev day (00:00 -> endTime + commuteAfter) */}
                       {tails.map((tail) => {
                         const chipColor =
-                          profileMap.get(tail.profileId)?.color ?? '#0F766E'
+                          tail.color ?? profileMap.get(tail.profileId)?.color ?? '#0F766E'
                         const endMin = timeStrToMinutes(tail.endTime ?? '06:00')
                         const afterEnd = Math.min(1440, endMin + tail.commuteAfterMin)
                         return (
@@ -322,9 +316,9 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                       })}
 
                       {/* Owned event bars */}
-                      {owned.map((ev) => {
+                      {owned.filter(ev=>!ev.suppressedBy).map((ev) => {
                         const chipColor =
-                          profileMap.get(ev.profileId)?.color ?? person.color
+                          ev.color ?? profileMap.get(ev.profileId)?.color ?? person.color
                         if (ev.isAllDay) {
                           return (
                             <div

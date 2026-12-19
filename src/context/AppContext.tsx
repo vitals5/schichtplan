@@ -1,3 +1,5 @@
+import { invalidateOverlays, loadOverlays } from '../services/overlays'
+import { projectPlan } from '../utils/rules'
 import React, {
   createContext,
   useCallback,
@@ -9,6 +11,7 @@ import React, {
 } from 'react'
 import {
   createLocalizedDefaultAppConfig,
+  inferProfileCategory,
   DEFAULT_HEATING_CONFIG,
   PERSON_COLOR_SWATCHES,
 } from '../data/defaults'
@@ -43,14 +46,12 @@ import {
 } from '../services/haOAuth'
 import {
   loadCachedEvents,
-  loadCachedOverlays,
   loadStoredAppConfig,
   loadStoredConnection,
   loadStoredLanguage,
   loadStoredTheme,
   normalizeAppConfig,
   saveCachedEvents,
-  saveCachedOverlays,
   saveStoredAppConfig,
   saveStoredConnection,
   saveStoredLanguage,
@@ -78,7 +79,6 @@ import type {
 import {
   buildShiftDescriptionPayload,
   buildShiftSummary,
-  rawHAEventToOverlayEvent,
   rawHAEventToShiftEvent,
   serializeShiftPayload,
   splitMultiDayAllDayEvent,
@@ -92,15 +92,10 @@ import {
   formatYmd,
   parseYmd,
   todayYmd,
+  zonedDateTimeToIso,
 } from '../utils/timezone'
 
-export type AppTab =
-  | 'planner'
-  | 'stats'
-  | 'profiles'
-  | 'household'
-  | 'presence'
-  | 'settings'
+export type AppTab = 'planner' | 'stats' | 'profiles' | 'household' | 'presence' | 'settings'
 export type PlannerViewMode = 'month' | 'week'
 export type PlannerScopeMode = 'household' | 'single'
 export type OAuthStatus = 'idle' | 'authenticating' | 'authenticated' | 'unauthenticated'
@@ -163,7 +158,10 @@ interface AppContextValue {
   statsYear: number
   paintMode: boolean
   activeStampProfileId: string | 'eraser' | null
+  displayEvents: Record<string, CalendarShiftEvent[]>
+  storedEvents: Record<string, CalendarShiftEvent[]>
   eventsByCalendar: Record<string, CalendarShiftEvent[]>
+  overlayFailures: string[]
   overlayEvents: OverlayEvent[]
   yearEventsByCalendar: Record<string, CalendarShiftEvent[]>
   yearOverlayEvents: OverlayEvent[]
@@ -198,7 +196,7 @@ interface AppContextValue {
 
   refreshCalendars: () => Promise<void>
   refreshYearCalendars: (yearOverride?: number) => Promise<void>
-  syncNow: (options?: { showToast?: boolean }) => Promise<void>
+  syncNow: (options?: { showToast?: boolean; refreshDiscovery?: boolean }) => Promise<void>
   testConnectionAndDiscover: (overrideConn?: HAConnectionConfig) => Promise<HAConnectionTestResult>
   connectToHomeAssistant: (baseUrl: string, accessToken: string) => Promise<HAConnectionTestResult>
   updateConnection: (next: HAConnectionConfig) => void
@@ -212,11 +210,7 @@ interface AppContextValue {
     scope: 'single' | 'series',
     targetDateStr: string,
   ) => Promise<void>
-  swapPersonShiftsOnDay: (
-    dateStr: string,
-    personAId: string,
-    personBId: string,
-  ) => Promise<void>
+  swapPersonShiftsOnDay: (dateStr: string, personAId: string, personBId: string) => Promise<void>
   quickTodayHomeOrSick: (personId: string, profileId: string) => Promise<void>
   executeBatchPlan: (
     person: HouseholdPerson,
@@ -233,7 +227,9 @@ interface AppContextValue {
   deleteOverlay: (entityId: string) => void
   upsertRotationPattern: (pattern: RotationPattern) => void
   deleteRotationPattern: (patternId: string) => void
-  updateAppSettings: (patch: Partial<Pick<AppConfig, 'timeZone'>>) => void
+  updateAppSettings: (
+    patch: Partial<Pick<AppConfig, 'timeZone' | 'rules' | 'holidayRegion'>>,
+  ) => void
   toggleDemoPersonState: (entityId: string, nextState?: 'home' | 'not_home') => void
 }
 
@@ -256,10 +252,7 @@ function serializeComparableConfig(cfg: AppConfig): string {
   return JSON.stringify(copy)
 }
 
-function resolveConfigSyncEntityId(
-  cfg: AppConfig,
-  calendars: HADiscoveredEntity[],
-): string {
+function resolveConfigSyncEntityId(cfg: AppConfig, calendars: HADiscoveredEntity[]): string {
   const calSet = new Set(calendars.map((c) => c.entityId))
   if (cfg.configSyncEntityId && (calSet.size === 0 || calSet.has(cfg.configSyncEntityId))) {
     return cfg.configSyncEntityId
@@ -268,16 +261,13 @@ function resolveConfigSyncEntityId(
     (p) => p.calendarEntityId && (calSet.size === 0 || calSet.has(p.calendarEntityId)),
   )?.calendarEntityId
   if (firstPersonCal) return firstPersonCal
-  const writable = calendars.find(
-    (c) => c.supportedFeatures === undefined || (c.supportedFeatures & 1) !== 0,
+  const candidate = calendars.find(
+    (c) =>
+      c.entityId.startsWith('calendar.schicht_') &&
+      !cfg.overlays.some((o) => o.entityId === c.entityId) &&
+      (c.supportedFeatures === undefined || (c.supportedFeatures & 1) !== 0),
   )
-  return (
-    writable?.entityId ||
-    calendars[0]?.entityId ||
-    cfg.configSyncEntityId ||
-    cfg.persons[0]?.calendarEntityId ||
-    ''
-  )
+  return candidate?.entityId ?? ''
 }
 
 function deriveDisplayName(entity: HADiscoveredEntity): string {
@@ -329,7 +319,7 @@ function buildPersonsFromDiscoveredCalendars(
   const writable = calendars.filter(
     (c) => c.supportedFeatures === undefined || (c.supportedFeatures & 1) !== 0,
   )
-  const targetCalendars = writable.length > 0 ? writable : calendars
+  const targetCalendars = writable.filter((c) => c.entityId.startsWith('calendar.schicht_'))
   const usedIds = new Set<string>()
   const usedPersons = new Set<string>()
   const paired = new Map<string, HADiscoveredEntity | undefined>()
@@ -501,10 +491,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentDate, setCurrentDate] = useState<string>(() =>
     todayYmd(loadStoredAppConfig().timeZone),
   )
-  const [statsYear, setStatsYear] = useState<number>(() =>
-    parseYmd(todayYmd(loadStoredAppConfig().timeZone)).year,
+  const [statsYear, setStatsYear] = useState<number>(
+    () => parseYmd(todayYmd(loadStoredAppConfig().timeZone)).year,
   )
-  const [paintMode, setPaintMode] = useState<boolean>(true)
+  const [paintMode, setPaintMode] = useState<boolean>(false)
   const [activeStampProfileId, setActiveStampProfileId] = useState<string | 'eraser' | null>(
     () => loadStoredAppConfig().profiles[0]?.id ?? 'early',
   )
@@ -512,15 +502,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [eventsByCalendar, setEventsByCalendar] = useState<Record<string, CalendarShiftEvent[]>>(
     () => ((isHAConfigured || isOAuthPwa) && !panelBridge ? {} : loadCachedEvents()),
   )
-  const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>(() =>
-    (isHAConfigured || isOAuthPwa) && !panelBridge ? [] : loadCachedOverlays(),
-  )
+  const [overlayRevision, setOverlayRevision] = useState(0)
+  const [overlayFailures, setOverlayFailures] = useState<string[]>([])
+  const [overlayEvents, setOverlayEvents] = useState<OverlayEvent[]>([])
   const [yearEventsByCalendar, setYearEventsByCalendar] = useState<
     Record<string, CalendarShiftEvent[]>
   >(() => ((isHAConfigured || isOAuthPwa) && !panelBridge ? {} : loadCachedEvents()))
-  const [yearOverlayEvents, setYearOverlayEvents] = useState<OverlayEvent[]>(() =>
-    (isHAConfigured || isOAuthPwa) && !panelBridge ? [] : loadCachedOverlays(),
-  )
+  const [yearOverlayEvents, setYearOverlayEvents] = useState<OverlayEvent[]>([])
   const [yearStatsLoading, setYearStatsLoading] = useState<boolean>(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [syncError, setSyncError] = useState<string | null>(null)
@@ -550,9 +538,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   configRef.current = config
   const eventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(eventsByCalendar)
   eventsByCalendarRef.current = eventsByCalendar
-  const yearEventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(
-    yearEventsByCalendar,
-  )
+  const yearEventsByCalendarRef = useRef<Record<string, CalendarShiftEvent[]>>(yearEventsByCalendar)
   yearEventsByCalendarRef.current = yearEventsByCalendar
   const statsYearRef = useRef<number>(statsYear)
   statsYearRef.current = statsYear
@@ -624,8 +610,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const resolvedDark =
-    theme === 'dark' ||
-    (theme === 'system' && (isHAPanel ? haPanelDarkMode : systemDark))
+    theme === 'dark' || (theme === 'system' && (isHAPanel ? haPanelDarkMode : systemDark))
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -864,15 +849,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
     const lastOfMonth = formatYmd(year, month, daysInMonth)
     return {
-      startIso: `${addDays(firstOfMonth, -10)}T00:00:00Z`,
-      endIso: `${addDays(lastOfMonth, 10)}T23:59:59Z`,
+      startIso: zonedDateTimeToIso(addDays(firstOfMonth, -7), '00:00', config.timeZone),
+      endIso: zonedDateTimeToIso(addDays(lastOfMonth, 8), '00:00', config.timeZone),
     }
-  }, [currentDate])
+  }, [currentDate, config.timeZone])
 
+  // Overlay errors and slow external providers must never gate the shift agenda.
+  useEffect(() => {
+    if (
+      !backendReady ||
+      (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') ||
+      (connection.mode === 'ha' && !isHAConfigured)
+    )
+      return
+    let cancelled = false
+    const refresh = async () => {
+      const result = await loadOverlays(
+        getBackend(),
+        configRef.current,
+        activeWindowRange.startIso,
+        activeWindowRange.endIso,
+      )
+      if (!cancelled) {
+        setOverlayEvents(result.events)
+        setOverlayFailures(result.failures)
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 300000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [
+    overlayRevision,
+    backendReady,
+    connection.mode,
+    oauthStatus,
+    isHAConfigured,
+    config.overlays,
+    config.persons,
+    config.configSyncEntityId,
+    activeWindowRange,
+    getBackend,
+  ])
+
+  const monthRequest = useRef(0)
   const refreshCalendars = useCallback(async () => {
+    const request = ++monthRequest.current
     if (!backendReady) return
     if (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') return
-    if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
+    if (
+      connection.mode === 'ha' &&
+      (!connection.baseUrl.trim() || !connection.accessToken.trim())
+    ) {
       setSyncStatus('offline')
       setSyncError(t('err.missingUrlOrToken'))
       return
@@ -929,31 +959,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       )
 
-      const nextOverlays: OverlayEvent[] = []
-      await Promise.all(
-        config.overlays
-          .filter((o) => o.enabled && o.entityId)
-          .map(async (overlay) => {
-            try {
-              const rawEvents = await backend.fetchEvents(
-                overlay.entityId,
-                activeWindowRange.startIso,
-                activeWindowRange.endIso,
-              )
-              for (const raw of rawEvents) {
-                const ev = rawHAEventToOverlayEvent(raw, overlay, config.timeZone)
-                if (ev) nextOverlays.push(ev)
-              }
-            } catch {
-              // Individual optional overlay calendar errors should not block main planner
-            }
-          }),
-      )
-
+      if (request !== monthRequest.current) return
       setEventsByCalendar(nextEventsByCalendar)
       saveCachedEvents(nextEventsByCalendar)
-      setOverlayEvents(nextOverlays)
-      saveCachedOverlays(nextOverlays)
 
       try {
         const personEntityIds = config.persons
@@ -988,7 +996,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     activeWindowRange.endIso,
     activeWindowRange.startIso,
     backendReady,
-    config.overlays,
     config.persons,
     config.profiles,
     config.timeZone,
@@ -1003,16 +1010,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void refreshCalendars()
   }, [refreshCalendars])
 
+  // The annual statistics view needs holiday calendars only.
+  useEffect(() => {
+    if (
+      activeTab !== 'stats' ||
+      !backendReady ||
+      (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') ||
+      (connection.mode === 'ha' && !isHAConfigured)
+    )
+      return
+    const start = zonedDateTimeToIso(statsYear + '-01-01', '00:00', config.timeZone)
+    const end = zonedDateTimeToIso(statsYear + 1 + '-01-01', '00:00', config.timeZone)
+    let cancelled = false
+    const holidays = {
+      ...configRef.current,
+      overlays: config.overlays.filter((o) => o.isHolidayCalendar),
+    }
+    void loadOverlays(getBackend(), holidays, start, end).then((result) => {
+      if (!cancelled) setYearOverlayEvents(result.events)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    overlayRevision,
+    activeTab,
+    statsYear,
+    backendReady,
+    connection.mode,
+    oauthStatus,
+    isHAConfigured,
+    config.overlays,
+    config.persons,
+    config.configSyncEntityId,
+    config.timeZone,
+    getBackend,
+  ])
+
   const refreshYearCalendars = useCallback(
     async (yearOverride?: number) => {
       if (!backendReady) return
       if (connection.mode === 'ha_oauth' && oauthStatus !== 'authenticated') return
-      if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
+      if (
+        connection.mode === 'ha' &&
+        (!connection.baseUrl.trim() || !connection.accessToken.trim())
+      ) {
         return
       }
       const targetYear = yearOverride ?? statsYearRef.current
-      const startIso = `${addDays(`${targetYear}-01-01`, -6)}T00:00:00Z`
-      const endIso = `${addDays(`${targetYear}-12-31`, 6)}T23:59:59Z`
+      const startIso = zonedDateTimeToIso(
+        addDays(`${targetYear}-01-01`, -6),
+        '00:00',
+        config.timeZone,
+      )
+      const endIso = zonedDateTimeToIso(addDays(`${targetYear}-12-31`, 7), '00:00', config.timeZone)
       const backend = getBackend()
 
       setYearStatsLoading(true)
@@ -1022,11 +1073,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           config.persons.map(async (person) => {
             if (!person.calendarEntityId) return
             try {
-              const rawEvents = await backend.fetchEvents(
-                person.calendarEntityId,
-                startIso,
-                endIso,
-              )
+              const rawEvents = await backend.fetchEvents(person.calendarEntityId, startIso, endIso)
               const parsed: CalendarShiftEvent[] = []
               for (const raw of rawEvents) {
                 const ev = rawHAEventToShiftEvent(
@@ -1048,27 +1095,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }),
         )
 
-        const nextYearOverlays: OverlayEvent[] = []
-        await Promise.all(
-          config.overlays
-            .filter((o) => o.enabled && o.entityId)
-            .map(async (overlay) => {
-              try {
-                const rawEvents = await backend.fetchEvents(overlay.entityId, startIso, endIso)
-                for (const raw of rawEvents) {
-                  const ev = rawHAEventToOverlayEvent(raw, overlay, config.timeZone)
-                  if (ev) nextYearOverlays.push(ev)
-                }
-              } catch {
-                // Non-fatal per-overlay fetch error
-              }
-            }),
-        )
-
         if (targetYear === statsYearRef.current) {
           yearEventsByCalendarRef.current = nextYearEvents
           setYearEventsByCalendar(nextYearEvents)
-          setYearOverlayEvents(nextYearOverlays)
         }
       } catch {
         // Non-fatal; active month refresh reports connectivity state
@@ -1078,7 +1107,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [
       backendReady,
-      config.overlays,
       config.persons,
       config.profiles,
       config.timeZone,
@@ -1159,7 +1187,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return
     }
 
-    if (connection.mode === 'ha' && (!connection.baseUrl.trim() || !connection.accessToken.trim())) {
+    if (
+      connection.mode === 'ha' &&
+      (!connection.baseUrl.trim() || !connection.accessToken.trim())
+    ) {
       prevConnModeRef.current = 'ha'
       hydratedKeyRef.current = ''
       setBackendReady(true)
@@ -1222,9 +1253,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const calIds = new Set(disc.calendars.map((c) => c.entityId))
           const hasMatchingPerson = initial.persons.some((p) => calIds.has(p.calendarEntityId))
           if (!hasMatchingPerson && disc.calendars.length > 0) {
-            const seeded = buildPersonsFromDiscoveredCalendars(disc.calendars, disc.persons)
-            if (seeded.length > 0) {
-              initial = { ...initial, persons: seeded }
+            const seeded = buildPersonsFromDiscoveredCalendars(
+              disc.calendars.filter(
+                (c) => !initial.overlays.some((o) => o.entityId === c.entityId),
+              ),
+              disc.persons,
+            )
+            // Never use arbitrary discovered private calendars for shift writes.
+            if (
+              seeded.length ||
+              initial.persons.every((p) =>
+                ['calendar.schicht_viktor', 'calendar.schicht_anna'].includes(p.calendarEntityId),
+              )
+            ) {
+              initial = { ...initial, persons: seeded, configSyncEntityId: undefined }
             }
           }
           if (disc.timeZone) {
@@ -1248,8 +1290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setBackendReady(true)
       } catch (err) {
         if (!cancelled) {
-          const msg =
-            err instanceof Error ? err.message : t('err.haConnectionFailed')
+          const msg = err instanceof Error ? err.message : t('err.haConnectionFailed')
           setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
           setSyncError(msg)
           addToast('error', msg)
@@ -1266,11 +1307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Immediate auto-save of configuration changes directly to Home Assistant
   useEffect(() => {
-    if (
-      !isHAConfigured ||
-      !backendReady ||
-      hydratedKeyRef.current !== connectionKey
-    ) {
+    if (!isHAConfigured || !backendReady || hydratedKeyRef.current !== connectionKey) {
       return
     }
     const comparable = serializeComparableConfig(config)
@@ -1302,7 +1339,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               err instanceof Error
                 ? t('err.configSaveFailed', { message: err.message })
                 : t('err.configSaveGeneric')
-            setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error')
+            setSyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+            )
             setSyncError(msg)
             addToast('error', msg)
           }
@@ -1327,6 +1366,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const run = (async () => {
         if (options?.refreshDiscovery) {
+          invalidateOverlays(getBackend())
+          setOverlayRevision((v) => v + 1)
           await testConnectionAndDiscover().catch(() => undefined)
         } else {
           const backend = getBackend()
@@ -1339,17 +1380,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
         }
-        if (
-          isHAConfigured &&
-          backendReady &&
-          hydratedKeyRef.current === connectionKey
-        ) {
+        if (isHAConfigured && backendReady && hydratedKeyRef.current === connectionKey) {
           try {
             const backend = getBackend()
-            const targetEntity = resolveConfigSyncEntityId(
-              configRef.current,
-              discoveredCalendars,
-            )
+            const targetEntity = resolveConfigSyncEntityId(configRef.current, discoveredCalendars)
             const remote = await backend.loadRemoteConfig(targetEntity)
             if (remote) {
               const normalized = normalizeAppConfig(remote)
@@ -1398,11 +1432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Live Home Assistant push subscriptions (config updates + calendar registry + entity state changes)
   useEffect(() => {
-    if (
-      !isHAConfigured ||
-      !backendReady ||
-      hydratedKeyRef.current !== connectionKey
-    ) {
+    if (!isHAConfigured || !backendReady || hydratedKeyRef.current !== connectionKey) {
       return
     }
     const backend = getBackend()
@@ -1428,10 +1458,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .current()
           .catch(() => undefined)
           .then(() =>
-            Promise.all([
-              refreshCalendarsRef.current(),
-              refreshYearCalendarsRef.current(),
-            ]),
+            Promise.all([refreshCalendarsRef.current(), refreshYearCalendarsRef.current()]),
           )
       }, 350)
     }
@@ -1440,10 +1467,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (stateTimer !== null) window.clearTimeout(stateTimer)
       stateTimer = window.setTimeout(() => {
         if (pendingStampCountRef.current === 0) {
-          void Promise.all([
-            refreshCalendarsRef.current(),
-            refreshYearCalendarsRef.current(),
-          ])
+          void Promise.all([refreshCalendarsRef.current(), refreshYearCalendarsRef.current()])
         }
       }, 450)
     }
@@ -1508,11 +1532,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Visibility, focus, online recovery, and 60s safety poll for instant sync across devices
   useEffect(() => {
-    if (
-      !isHAConfigured ||
-      !backendReady ||
-      hydratedKeyRef.current !== connectionKey
-    ) {
+    if (!isHAConfigured || !backendReady || hydratedKeyRef.current !== connectionKey) {
       return
     }
 
@@ -1774,6 +1794,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         personId: person.id,
         calendarEntityId: entityId,
         dateStr,
+        profiles: config.profiles,
         stampProfileId: activeStampProfileId,
         profile,
         writeInput,
@@ -1796,6 +1817,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         personId: person.id,
         calendarEntityId: entityId,
         dateStr,
+        profiles: config.profiles,
         stampProfileId: activeStampProfileId,
         profile,
         writeInput,
@@ -1853,10 +1875,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             )
             setSyncError(msg)
             addToast('error', msg)
-            await Promise.all([
-              refreshCalendarsRef.current(),
-              refreshYearCalendarsRef.current(),
-            ])
+            await Promise.all([refreshCalendarsRef.current(), refreshYearCalendarsRef.current()])
           } finally {
             pendingStampCountRef.current = Math.max(0, pendingStampCountRef.current - 1)
             if (pendingStampCountRef.current === 0) {
@@ -1901,7 +1920,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSyncError(null)
 
       try {
-        const makePayloadInput = (dateStr: string, endDateInclusive: string, seriesId?: string): WriteEventInput => {
+        const makePayloadInput = (
+          dateStr: string,
+          endDateInclusive: string,
+          seriesId?: string,
+        ): WriteEventInput => {
           const ts = buildEventTimestamps({
             dateStr,
             endDateInclusive,
@@ -1924,8 +1947,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           })
           return {
             summary:
-              input.summary.trim() ||
-              buildShiftSummary(input.shortCode, t('label.defaultShift')),
+              input.summary.trim() || buildShiftSummary(input.shortCode, t('label.defaultShift')),
             description: serializeShiftPayload(payload),
             isAllDay: input.isAllDay,
             dtstart: ts.dtstart,
@@ -1940,10 +1962,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!existing) {
           const writeInput = makePayloadInput(input.dateStr, input.dateStr)
           await backend.createEvent(entityId, writeInput)
-        } else if (
-          input.scope === 'series' &&
-          existing.seriesId
-        ) {
+        } else if (input.scope === 'series' && existing.seriesId) {
           // Update all events sharing this seriesId in loaded calendar
           const siblings = (eventsByCalendar[entityId] ?? []).filter(
             (ev) => ev.seriesId === existing.seriesId,
@@ -2004,11 +2023,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const deleteEventWithScope = useCallback(
-    async (
-      event: CalendarShiftEvent,
-      scope: 'single' | 'series',
-      targetDateStr: string,
-    ) => {
+    async (event: CalendarShiftEvent, scope: 'single' | 'series', targetDateStr: string) => {
       const entityId = event.calendarEntityId
       const backend = getBackend()
       setSyncStatus('syncing')
@@ -2069,7 +2084,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSyncStatus('syncing')
 
       try {
-        const cloneForPerson = (ev: CalendarShiftEvent, targetPersonId: string): WriteEventInput => {
+        const cloneForPerson = (
+          ev: CalendarShiftEvent,
+          targetPersonId: string,
+        ): WriteEventInput => {
           const ts = buildEventTimestamps({
             dateStr,
             endDateInclusive: dateStr,
@@ -2143,8 +2161,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const today = todayYmd(config.timeZone)
       const entityId = person.calendarEntityId
-      const existing = (eventsByCalendar[entityId] ?? []).filter((ev) =>
-        doesEventOwnDate(ev, today),
+      const existing = (eventsByCalendar[entityId] ?? []).filter(
+        (ev) =>
+          doesEventOwnDate(ev, today) &&
+          (inferProfileCategory(profile) === 'work' ||
+            inferProfileCategory(
+              config.profiles.find((p) => p.id === ev.profileId) ?? { id: ev.profileId },
+            ) !== 'work'),
       )
 
       const backend = getBackend()
@@ -2310,9 +2333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSyncError(null)
       try {
         await backend.deleteCalendar(clean)
-        setManagedCalendars((prev) =>
-          prev.filter((c) => c.entityId !== clean && c.id !== clean),
-        )
+        setManagedCalendars((prev) => prev.filter((c) => c.entityId !== clean && c.id !== clean))
         setDiscoveredCalendars((prev) => prev.filter((c) => c.entityId !== clean))
         setEventsByCalendar((prev) => {
           const next = { ...prev }
@@ -2412,7 +2433,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const updateAppSettings = useCallback(
-    (patch: Partial<Pick<AppConfig, 'timeZone'>>) => {
+    (patch: Partial<Pick<AppConfig, 'timeZone' | 'rules' | 'holidayRegion'>>) => {
       setConfig((prev) => ({ ...prev, ...patch }))
     },
     [],
@@ -2430,12 +2451,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [connection.mode, realPersonStates],
   )
 
+  const agenda = useMemo(
+    () =>
+      projectPlan(
+        config,
+        eventsByCalendar,
+        activeWindowRange.startIso.slice(0, 10),
+        activeWindowRange.endIso.slice(0, 10),
+      ),
+    [config, eventsByCalendar, activeWindowRange],
+  )
+  const annualAgenda = useMemo(
+    () =>
+      projectPlan(
+        config,
+        yearEventsByCalendar,
+        addDays(statsYear + '-01-01', -6),
+        addDays(statsYear + '-12-31', 6),
+      ),
+    [config, yearEventsByCalendar, statsYear],
+  )
+
   const stage2Snapshot = useMemo(
     () =>
       computeStage2Snapshot({
         nowMs: nowTickMs,
         persons: config.persons,
-        eventsByCalendar,
+        eventsByCalendar: agenda.active,
         realPersonStates,
         heating: config.heating ?? DEFAULT_HEATING_CONFIG,
         timeZone: config.timeZone,
@@ -2446,7 +2488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       config.heating,
       config.persons,
       config.timeZone,
-      eventsByCalendar,
+      agenda.active,
       haLiveSensors,
       language,
       nowTickMs,
@@ -2488,9 +2530,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     statsYear,
     paintMode,
     activeStampProfileId,
-    eventsByCalendar,
+    eventsByCalendar: agenda.active,
+    storedEvents: eventsByCalendar,
+    displayEvents: agenda.display,
+    overlayFailures,
     overlayEvents,
-    yearEventsByCalendar,
+    yearEventsByCalendar: annualAgenda.active,
     yearOverlayEvents,
     yearStatsLoading,
     syncStatus,

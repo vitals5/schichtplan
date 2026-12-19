@@ -23,6 +23,7 @@ from .const import (
     DOMAIN,
 )
 from .engine import Stage2Evaluation, evaluate_household_presence
+from .rules import project_agenda
 from .storage import SchichtPlanStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -87,7 +88,12 @@ class SchichtPlanCoordinator(DataUpdateCoordinator[Stage2Evaluation]):
         return evaluate_household_presence(
             now=now_dt,
             calendar_ids=cal_ids,
-            agenda=self._cached_agenda,
+            agenda=project_agenda(
+                self.store.config, self._cached_agenda,
+                (now_dt - timedelta(hours=max(24, settings.vacation_threshold_hours), days=1)).date(),
+                (now_dt + timedelta(hours=settings.forecast_horizon_hours, days=1)).date(),
+                tz,
+            ),
             real_person_states=real_states,
             settings=settings,
             tz=tz,

@@ -96,3 +96,26 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(113, 113, 122, 0.45);
 }
+
+.rule-panel {
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border);
+  padding: 1rem;
+  font-size: .8125rem;
+}
+.rule-panel label { display:block; min-width:0; flex:1; font-weight:500; }
+.rule-panel :is(button, input:not([type=checkbox]), select) {
+  padding: .45rem;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: .6rem;
+  background-color: var(--sp-surface);
+  min-height: 2.25rem;
+  min-width:0;
+}
+.rule-panel :is(input:not([type=checkbox]),select) { width:100%; display:block; margin-top:.25rem; }
+.rule-panel button { cursor:pointer; font-weight:600; }
+.rule-panel button svg { display:inline; margin-inline:.25rem; }
+.rule-panel button:hover { border-color:var(--sp-accent); }
+.rule-panel button:disabled { opacity:.5; cursor:default; }
+.rule-panel button:is(.primary,[aria-pressed=true]) { background:var(--sp-accent); color:white; }

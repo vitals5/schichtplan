@@ -7,7 +7,7 @@ import type {
   ShiftEventDescriptionPayload,
   ShiftProfile,
 } from '../types'
-import { addDays, isoToZonedParts, isNightShiftTimes } from './timezone'
+import { addDays, isoToZonedParts, isNightShiftTimes, zonedDateTimeToIso } from './timezone'
 
 export const CONFIG_SENTINEL_SUMMARY = '__SCHICHTPLAN_PWA_CONFIG__'
 export const CONFIG_SENTINEL_DATE = '2000-01-01'
@@ -164,8 +164,8 @@ export function rawHAEventToShiftEvent(
   } else if (raw.start.dateTime && raw.end.dateTime) {
     rawStart = raw.start.dateTime
     rawEnd = raw.end.dateTime
-    const sParts = isoToZonedParts(rawStart, timeZone)
-    const eParts = isoToZonedParts(rawEnd, timeZone)
+    const sParts = calendarTime(rawStart, timeZone)
+    const eParts = calendarTime(rawEnd, timeZone)
     startDate = sParts.date
     startTime = sParts.time
     endDate = eParts.date
@@ -215,6 +215,15 @@ export function rawHAEventToShiftEvent(
   }
 }
 
+function calendarTime(value: string, zone: string) {
+  // Some integrations send a local wall clock without a zone.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value)) {
+    const iso = zonedDateTimeToIso(value.slice(0, 10), value.slice(11, 16), zone)
+    value = value.replace(' ', 'T') + iso.slice(-6)
+  }
+  return isoToZonedParts(value, zone)
+}
+
 export function rawHAEventToOverlayEvent(
   raw: RawHACalendarEvent,
   overlay: OverlayCalendarConfig,
@@ -223,6 +232,7 @@ export function rawHAEventToOverlayEvent(
   if (raw.summary === CONFIG_SENTINEL_SUMMARY) return null
   const isAllDay = Boolean(raw.start.date && !raw.start.dateTime)
 
+  const times: Partial<OverlayEvent> = {}
   let startDate: string
   let endDate: string
   if (isAllDay && raw.start.date) {
@@ -231,16 +241,23 @@ export function rawHAEventToOverlayEvent(
     const inclusiveEnd = addDays(rawEnd, -1)
     endDate = inclusiveEnd < startDate ? startDate : inclusiveEnd
   } else if (raw.start.dateTime && raw.end.dateTime) {
-    const sParts = isoToZonedParts(raw.start.dateTime, timeZone)
-    const eParts = isoToZonedParts(raw.end.dateTime, timeZone)
+    const sParts = calendarTime(raw.start.dateTime, timeZone)
+    const eParts = calendarTime(raw.end.dateTime, timeZone)
     startDate = sParts.date
-    endDate = eParts.date
+    times.startTime = sParts.time
+    times.endTime = eParts.time
+    times.startTimestampMs = sParts.timestampMs
+    times.endTimestampMs = eParts.timestampMs
+    if (eParts.timestampMs <= sParts.timestampMs) return null
+    endDate = isoToZonedParts(new Date(eParts.timestampMs - 1).toISOString(), timeZone).date
   } else {
     return null
   }
 
   return {
-    id: `${overlay.entityId}::${raw.uid ?? raw.summary}::${startDate}`,
+    ...times,
+    location: raw.location ?? undefined,
+    id: `${overlay.entityId}::${raw.uid ?? raw.summary}::${raw.start.dateTime ?? startDate}`,
     calendarEntityId: overlay.entityId,
     calendarName: overlay.name,
     color: overlay.color,
@@ -318,6 +335,7 @@ export function serializeConfigForHASentinel(config: AppConfig): string {
     persons: config.persons,
     overlays: config.overlays,
     rotationPatterns: config.rotationPatterns,
+    rules: config.rules, holidayRegion: config.holidayRegion,
     configSyncEntityId: config.configSyncEntityId,
     lastConfigSyncedAt: new Date().toISOString(),
     ...(config.heating ? { heating: config.heating } : {}),
@@ -340,6 +358,7 @@ export function parseConfigFromHASentinel(description?: string | null): AppConfi
         timeZone: typeof parsed.timeZone === 'string' ? parsed.timeZone : 'Europe/Berlin',
         profiles: parsed.profiles,
         persons: parsed.persons,
+        rules: parsed.rules, holidayRegion: parsed.holidayRegion,
         overlays: Array.isArray(parsed.overlays) ? parsed.overlays : [],
         rotationPatterns: Array.isArray(parsed.rotationPatterns)
           ? parsed.rotationPatterns

@@ -57,7 +57,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
     config,
     language,
     t,
-    eventsByCalendar,
+    storedEvents, eventsByCalendar,
     overlayEvents,
     saveSingleDayEvent,
     deleteEventWithScope,
@@ -678,7 +678,7 @@ export function DayDetailModal({ dateStr, onClose }: DayDetailModalProps) {
               {/* Person Cards */}
               <div className="space-y-2.5">
                 {config.persons.map((person) => {
-                  const list = eventsByCalendar[person.calendarEntityId] ?? []
+                  const list = storedEvents[person.calendarEntityId] ?? []
                   const owned = list.filter((ev) => doesEventOwnDate(ev, dateStr))
                   const tails = list.filter(
                     (ev) =>

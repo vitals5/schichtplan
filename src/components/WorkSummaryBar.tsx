@@ -35,7 +35,6 @@ export function WorkSummaryBar() {
     eventsByCalendar,
     overlayEvents,
     yearEventsByCalendar,
-    yearOverlayEvents,
     setActiveTab,
   } = useApp()
 
@@ -69,9 +68,6 @@ export function WorkSummaryBar() {
     }
   }, [currentDate, language, viewMode])
 
-  const effectiveOverlays =
-    yearOverlayEvents.length > 0 ? yearOverlayEvents : overlayEvents
-
   if (visiblePersons.length === 0) return null
 
   return (
@@ -94,7 +90,7 @@ export function WorkSummaryBar() {
           person,
           events: effectiveEvents,
           profiles: config.profiles,
-          overlayEvents: effectiveOverlays,
+          overlayEvents,
           overlayConfigs: config.overlays,
           timeZone: config.timeZone,
           nowMs,
@@ -113,7 +109,7 @@ export function WorkSummaryBar() {
                 person,
                 events: effectiveEvents,
                 profiles: config.profiles,
-                overlayEvents: effectiveOverlays,
+                overlayEvents,
                 overlayConfigs: config.overlays,
                 timeZone: config.timeZone,
                 nowMs,
@@ -128,7 +124,7 @@ export function WorkSummaryBar() {
           person,
           events: effectiveEvents,
           profiles: config.profiles,
-          overlayEvents: effectiveOverlays,
+          overlayEvents,
           overlayConfigs: config.overlays,
           timeZone: config.timeZone,
           nowMs,

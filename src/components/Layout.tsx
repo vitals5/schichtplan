@@ -175,7 +175,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {renderSyncBadge()}
             <button
               type="button"
-              onClick={() => void syncNow({ showToast: false })}
+              onClick={() => void syncNow({ showToast: false, refreshDiscovery: true })}
               disabled={syncStatus === 'syncing'}
               aria-label={t('layout.syncAria')}
               title={t('layout.syncNow')}

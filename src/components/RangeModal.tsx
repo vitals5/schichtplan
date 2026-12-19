@@ -1,3 +1,4 @@
+import { inferProfileCategory } from '../data/defaults'
 import { useMemo, useState } from 'react'
 import { CalendarRange, Home, ShieldCheck, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
@@ -14,7 +15,7 @@ export function RangeModal({ onClose }: RangeModalProps) {
     config,
     t,
     selectedPersonId,
-    eventsByCalendar,
+    storedEvents: eventsByCalendar,
     executeBatchPlan,
   } = useApp()
 
@@ -40,13 +41,19 @@ export function RangeModal({ onClose }: RangeModalProps) {
       profile,
       startDate,
       endDate,
-      existingEventsForPerson: eventsByCalendar[person.calendarEntityId] ?? [],
+      existingEventsForPerson: (eventsByCalendar[person.calendarEntityId] ?? []).filter(
+        (ev) =>
+          inferProfileCategory(profile) === 'work' ||
+          inferProfileCategory(
+            config.profiles.find((p) => p.id === ev.profileId) ?? { id: ev.profileId },
+          ) !== 'work',
+      ),
       overwriteExisting,
       person,
       timeZone: config.timeZone,
       notes,
     })
-  }, [config.timeZone, endDate, eventsByCalendar, notes, overwriteExisting, person, profile, startDate])
+  }, [config.profiles, config.timeZone, endDate, eventsByCalendar, notes, overwriteExisting, person, profile, startDate])
 
   const dayCount = endDate >= startDate ? diffDays(startDate, endDate) + 1 : 0
 

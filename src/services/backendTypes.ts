@@ -36,11 +36,13 @@ export interface ExistingEventRef {
 export interface CalendarBackend {
   testConnection(): Promise<HAConnectionTestResult>
   fetchLiveStage2States(personEntityIds: string[]): Promise<LiveStage2StatesResult>
-  fetchEvents(
-    entityId: string,
-    startIso: string,
-    endIso: string,
-  ): Promise<RawHACalendarEvent[]>
+  fetchOverlayBatch?(
+    ids: string[],
+    start: string,
+    end: string,
+  ): Promise<Record<string, RawHACalendarEvent[]>>
+  fetchOverlayRest?(id: string, start: string, end: string): Promise<RawHACalendarEvent[]>
+  fetchEvents(entityId: string, startIso: string, endIso: string): Promise<RawHACalendarEvent[]>
   createEvent(entityId: string, input: WriteEventInput): Promise<void>
   updateEvent(
     entityId: string,

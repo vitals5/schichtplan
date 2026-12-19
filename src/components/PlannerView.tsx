@@ -17,7 +17,7 @@ import {
   getIsoWeekNumber,
   parseYmd,
 } from '../utils/timezone'
-import { DayDetailModal } from './DayDetailModal'
+import { RuleEditor } from './RuleEditor'
 import { MonthGrid } from './MonthGrid'
 import { PresenceForecastBar } from './PresenceForecastBar'
 import { QuickHomeModal } from './QuickHomeModal'
@@ -30,6 +30,7 @@ import { WorkSummaryBar } from './WorkSummaryBar'
 export function PlannerView() {
   const {
     config,
+    overlayFailures,
     language,
     t,
     viewMode,
@@ -60,6 +61,12 @@ export function PlannerView() {
 
   return (
     <div className="space-y-3.5">
+      {overlayFailures.length > 0 && (
+        <p role="status" className="text-xs text-amber-600">
+          {language === 'de' ? 'Kalender nicht erreichbar' : 'Calendar unavailable'} ·{' '}
+          {overlayFailures.join(', ')}
+        </p>
+      )}
       {/* Main Planner Toolbar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-3 sm:p-4 dark:border-[#2C3038] dark:bg-[#191B1F]">
         {/* Row 1: Period navigation + View/Scope Switchers */}
@@ -271,16 +278,10 @@ export function PlannerView() {
       <WorkSummaryBar />
 
       {/* Modals */}
-      {detailDate && (
-        <DayDetailModal dateStr={detailDate} onClose={() => setDetailDate(null)} />
-      )}
+      {detailDate && <RuleEditor date={detailDate} onClose={() => setDetailDate(null)} />}
       {showRangeModal && <RangeModal onClose={() => setShowRangeModal(false)} />}
-      {showRotationModal && (
-        <RotationModal onClose={() => setShowRotationModal(false)} />
-      )}
-      {showQuickHomeModal && (
-        <QuickHomeModal onClose={() => setShowQuickHomeModal(false)} />
-      )}
+      {showRotationModal && <RotationModal onClose={() => setShowRotationModal(false)} />}
+      {showQuickHomeModal && <QuickHomeModal onClose={() => setShowQuickHomeModal(false)} />}
     </div>
   )
 }

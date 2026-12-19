@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
-import { BookmarkPlus, Repeat, ShieldCheck, Trash2, X } from 'lucide-react'
+import { useState } from 'react'
+import { BookmarkPlus, Repeat, Trash2, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { RotationPattern } from '../types'
 import { hexToRgba } from '../utils/colors'
-import { planRotationOperations } from '../utils/rotation'
-import { addDays, diffDays, todayYmd } from '../utils/timezone'
+import { templateRules } from '../utils/rules'
+import { addDays, todayYmd } from '../utils/timezone'
 
 interface RotationModalProps {
   onClose: () => void
@@ -15,8 +15,8 @@ export function RotationModal({ onClose }: RotationModalProps) {
     config,
     t,
     selectedPersonId,
-    eventsByCalendar,
-    executeBatchPlan,
+    language,
+    updateAppSettings,
     upsertRotationPattern,
     deleteRotationPattern,
     addToast,
@@ -24,18 +24,23 @@ export function RotationModal({ onClose }: RotationModalProps) {
 
   const today = todayYmd(config.timeZone)
   const [personId, setPersonId] = useState(selectedPersonId || config.persons[0]?.id || '')
-  const [selectedPresetId, setSelectedPresetId] = useState(
-    config.rotationPatterns[0]?.id ?? '',
-  )
+  const [selectedPresetId, setSelectedPresetId] = useState(config.rotationPatterns[0]?.id ?? '')
   const [sequence, setSequence] = useState<(string | null)[]>(
-    config.rotationPatterns[0]?.sequence ?? ['early', 'early', 'late', 'late', 'night', 'night', null, null],
+    config.rotationPatterns[0]?.sequence ?? [
+      'early',
+      'early',
+      'late',
+      'late',
+      'night',
+      'night',
+      null,
+      null,
+    ],
   )
   const [presetName, setPresetName] = useState('')
   const [startDate, setStartDate] = useState(today)
   const [endDate, setEndDate] = useState(addDays(today, 27)) // 4 Wochen default
-  const [overwriteExisting, setOverwriteExisting] = useState(false)
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-
+  const [skipHolidays, setSkip] = useState(false)
   const person = config.persons.find((p) => p.id === personId) ?? config.persons[0]
 
   const selectPreset = (preset: RotationPattern) => {
@@ -44,36 +49,8 @@ export function RotationModal({ onClose }: RotationModalProps) {
   }
 
   const applyDurationDays = (days: number) => {
-    setEndDate(addDays(startDate, days - 1))
+    setEndDate(addDays(startDate || today, days - 1))
   }
-
-  const [seriesId] = useState(() => `rot-${Date.now().toString(36)}`)
-
-  const plan = useMemo(() => {
-    if (!person || sequence.length === 0 || endDate < startDate) return null
-    return planRotationOperations({
-      pattern: { id: 'draft', name: t('rotationModal.draftName'), sequence },
-      startDate,
-      endDate,
-      existingEventsForPerson: eventsByCalendar[person.calendarEntityId] ?? [],
-      overwriteExisting,
-      person,
-      profiles: config.profiles,
-      timeZone: config.timeZone,
-      seriesId,
-    })
-  }, [
-    t,
-    config.profiles,
-    config.timeZone,
-    endDate,
-    eventsByCalendar,
-    overwriteExisting,
-    person,
-    sequence,
-    seriesId,
-    startDate,
-  ])
 
   const handleSavePreset = () => {
     const cleanName = presetName.trim()
@@ -89,20 +66,22 @@ export function RotationModal({ onClose }: RotationModalProps) {
     addToast('success', t('rotationModal.presetSavedToast', { name: cleanName }))
   }
 
-  const handleApply = async () => {
-    if (!person || !plan) return
-    const total = plan.deletes.length + plan.splitCreates.length + plan.creates.length
-    if (total === 0) return
-    setProgress({ done: 0, total })
-    try {
-      await executeBatchPlan(person, plan, (done, tot) => setProgress({ done, total: tot }))
-      onClose()
-    } catch {
-      setProgress(null)
-    }
+  const rules =
+    person && startDate && (!endDate || endDate >= startDate)
+      ? templateRules(sequence, config.profiles, person.id, startDate, endDate)
+      : []
+  const handleApply = () => {
+    updateAppSettings({
+      rules: [
+        ...(config.rules ?? []),
+        ...rules.map((r) => ({
+          ...r,
+          recurrence: r.recurrence && { ...r.recurrence, skipHolidays },
+        })),
+      ],
+    })
+    onClose()
   }
-
-  const totalDays = endDate >= startDate ? diffDays(startDate, endDate) + 1 : 0
 
   return (
     <div
@@ -119,9 +98,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
         <div className="flex items-center justify-between border-b border-[#E5E4DF] px-4 py-3.5 sm:px-5 dark:border-[#2C3038]">
           <div className="flex items-center gap-2">
             <Repeat className="h-5 w-5 text-[#2563EB]" />
-            <h2 className="text-base font-bold sm:text-lg">
-              {t('rotationModal.title')}
-            </h2>
+            <h2 className="text-base font-bold sm:text-lg">{t('rotationModal.title')}</h2>
           </div>
           <button
             type="button"
@@ -151,10 +128,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                       : 'border-[#E5E4DF] bg-[#F7F7F5] text-[#52525B] dark:border-[#2C3038] dark:bg-[#22252B] dark:text-[#A1A1AA]'
                   }`}
                 >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: p.color }}
-                  />
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.color }} />
                   <span>{p.name}</span>
                 </button>
               ))}
@@ -224,9 +198,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                     <button
                       key={`${pid ?? 'empty'}-${idx}`}
                       type="button"
-                      onClick={() =>
-                        setSequence((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => setSequence((prev) => prev.filter((_, i) => i !== idx))}
                       title={t('rotationModal.removeStepTitle')}
                       style={
                         prof
@@ -332,7 +304,7 @@ export function RotationModal({ onClose }: RotationModalProps) {
                   onChange={(e) => {
                     const v = e.target.value
                     setStartDate(v)
-                    if (endDate < v) setEndDate(v)
+                    if (endDate && endDate < v) setEndDate(v)
                   }}
                   className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 font-mono text-sm dark:border-[#2C3038] dark:bg-[#111214]"
                 />
@@ -352,79 +324,20 @@ export function RotationModal({ onClose }: RotationModalProps) {
             </div>
           </div>
 
-          {/* Overwrite Protection */}
-          <div className="rounded-xl border border-[#E5E4DF] p-3.5 dark:border-[#2C3038]">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>{t('rotationModal.overwriteTitle')}</span>
-            </div>
-            <div className="space-y-2 text-xs">
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="radio"
-                  name="rot-overwrite"
-                  checked={!overwriteExisting}
-                  onChange={() => setOverwriteExisting(false)}
-                  className="accent-[#2563EB]"
-                />
-                <span>{t('rotationModal.protectExisting')}</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="radio"
-                  name="rot-overwrite"
-                  checked={overwriteExisting}
-                  onChange={() => setOverwriteExisting(true)}
-                  className="accent-[#2563EB]"
-                />
-                <span>{t('rotationModal.overwriteExisting')}</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Preview Summary */}
-          {plan && (
-            <div className="rounded-xl bg-[#F7F7F5] px-3.5 py-2.5 text-xs dark:bg-[#111214]">
-              <p className="font-medium">
-                {t('rotationModal.previewPrefix', { days: totalDays })}
-                <strong className="text-[#2563EB] dark:text-[#60A5FA]">
-                  {t('rotationModal.previewCreates', { count: plan.creates.length })}
-                </strong>
-                {plan.clearedCount > 0 && t('rotationModal.previewCleared', { count: plan.clearedCount })}
-              </p>
-              {plan.skippedDays.length > 0 && (
-                <p className="mt-1 text-emerald-700 dark:text-emerald-300">
-                  {t('rotationModal.previewSkipped', {
-                    count: plan.skippedDays.length,
-                    examples:
-                      plan.skippedDays
-                        .slice(0, 3)
-                        .map((s) => `${s.dateStr}: ${s.existingSummary}`)
-                        .join(', ') + (plan.skippedDays.length > 3 ? ' …' : ''),
-                  })}
-                </p>
-              )}
-            </div>
-          )}
-
-          {progress && (
-            <div className="space-y-1">
-              <div className="flex justify-between font-mono text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                <span>{t('rotationModal.writingToHa')}</span>
-                <span>
-                  {progress.done}/{progress.total}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-[#E5E4DF] dark:bg-[#2C3038]">
-                <div
-                  className="h-full bg-[#2563EB] transition-all"
-                  style={{
-                    width: `${progress.total ? (progress.done / progress.total) * 100 : 100}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
+          <label className="text-sm">
+            <input
+              type="checkbox"
+              checked={skipHolidays}
+              onChange={(e) => setSkip(e.target.checked)}
+            />{' '}
+            {language === 'de' ? 'An gesetzlichen Feiertagen aussetzen' : 'Skip public holidays'}
+          </label>
+          <p className="text-sm">
+            {rules.length}{' '}
+            {language === 'de'
+              ? 'editierbare Serien. Vorhandene Schichten bleiben erhalten. Enddatum leer lassen für unbegrenzte Wiederholung.'
+              : 'editable series. Existing shifts are retained. Clear the end date to repeat indefinitely.'}
+          </p>
         </div>
 
         <div className="flex justify-end gap-2 border-t border-[#E5E4DF] px-4 py-3 sm:px-5 dark:border-[#2C3038]">
@@ -437,15 +350,11 @@ export function RotationModal({ onClose }: RotationModalProps) {
           </button>
           <button
             type="button"
-            disabled={
-              !plan ||
-              plan.creates.length + plan.deletes.length === 0 ||
-              Boolean(progress)
-            }
+            disabled={!rules.length}
             onClick={() => void handleApply()}
             className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
           >
-            {progress ? t('common.saving') : t('rotationModal.submitBtn')}
+            {t('rotationModal.submitBtn')}
           </button>
         </div>
       </div>

@@ -29,13 +29,23 @@
 ## Features
 
 - **Household & individual planner** — Month and week views with 24-hour shift timelines, overnight night-shift indicators, commute buffers, and read-only holiday/school-break overlays.
-- **Fast editing workflows** — Quick stamp mode (desktop keyboard shortcuts `1–9` and `0` to clear), multi-day range entries (vacation, sick leave, blocks), reusable rotation pattern generator with overwrite protection, single-day shift swaps, and one-tap "Home / Sick today" overrides.
+- **Fast editing workflows** — Quick stamp mode (desktop keyboard shortcuts `1–9` and `0` to clear), multi-day range entries (vacation, sick leave, blocks), editable series from rotation templates, single-day shift swaps, and one-tap "Home / Sick today" overrides.
 - **Working hours, vacation, sick leave & wages** — Weekly or fixed monthly targets, holiday deduction, annual vacation allowance and carry-over, sick-day summaries (work days & calendar days), optional hourly wage forecasts, and overtime handling (`time_account`, `payout`, `unpaid`).
 - **Central calendar management** — Create and remove Home Assistant shift calendars directly from the Household view, or map any existing `calendar.*` and `person.*` entities.
 - **Live presence & empty-house forecast** — Combines shift calendars, commute buffers, overnight shift tails, and real `person.*` states (real presence always takes priority). Includes an interactive what-if timeline simulator.
 - **Bilingual experience (`en` / `de`)** — Automatic detection via Home Assistant / browser / Android per-app language settings, plus `Auto / Deutsch / English` selector in the panel's Settings tab.
 
 ---
+
+## Planning recurring shifts
+
+Select a day in **Details** mode. Pick a shift, an extra shift or an absence and save. For a series, choose daily or weekly repetition, an interval, weekdays and an optional inclusive end date. Weekly blocks start on the chosen start date. For example, start on Sunday and select Sunday through Thursday at 22:00–06:00 every three weeks. Friday shows the end of Thursday’s shift. Editing a series from the planner lets you choose one date, this and following dates, or the entire series.
+
+**Settings → Shift series & templates** lists saved rules. Whole-week templates group the same shifts by weekday. Other patterns repeat each position at the pattern length. Applying a template keeps existing entries, so check the date range before applying it twice. Under **Public holidays**, choose a German federal state for series that skip holidays. The default covers national holidays. Local municipal exceptions are outside the state-level model.
+
+The app stores rules, exclusions and replacements in the synchronized plan configuration. It calculates occurrences in the configured time zone for each view and for the Home Assistant presence forecast. New series do not create individual events in an underlying calendar. Existing calendar entries retain their IDs and can be edited in the day details. An absence hides the original shift from working hours and conflict checks while keeping it visible in the planner.
+
+**Settings → Home Assistant calendars** lets you enable read-only calendars, choose colors and assign short names. Connect external services through Home Assistant. Select the indicator below a shift to see event details. A warning marks timed overlaps, including the end of a night shift. The planner caches results in memory for five minutes. Annual statistics request only calendars explicitly marked as holidays.
 
 ## Installation & Quick Setup
 

@@ -344,6 +344,8 @@ export const DEFAULT_ROTATION_PATTERNS: RotationPattern[] = [
 export function createDefaultAppConfig(): AppConfig {
   return {
     version: 1,
+    rules: [],
+    holidayRegion: 'BUND',
     timeZone: DEFAULT_TIME_ZONE,
     profiles: DEFAULT_PROFILES.map((p) => ({ ...p })),
     persons: DEFAULT_PERSONS.map((p) => ({

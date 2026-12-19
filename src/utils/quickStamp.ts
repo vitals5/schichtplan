@@ -1,3 +1,4 @@
+import { inferProfileCategory } from '../data/defaults'
 import type { WriteEventInput } from '../services/backendTypes'
 import type { CalendarShiftEvent, ShiftProfile } from '../types'
 import { doesEventOwnDate } from './rotation'
@@ -25,6 +26,7 @@ export interface ApplyOptimisticStampInput {
   calendarEntityId: string
   dateStr: string
   stampProfileId: string | 'eraser'
+  profiles?: ShiftProfile[]
   profile?: ShiftProfile
   writeInput?: WriteEventInput
   timeZone: string
@@ -61,11 +63,20 @@ export function applyOptimisticStamp({
   calendarEntityId,
   dateStr,
   stampProfileId,
+  profiles,
   profile,
   writeInput,
   timeZone,
 }: ApplyOptimisticStampInput): ApplyOptimisticStampResult {
-  const existingOwned = currentList.filter((ev) => doesEventOwnDate(ev, dateStr))
+  const absence = profile && inferProfileCategory(profile) !== 'work'
+  const existingOwned = currentList.filter(
+    (ev) =>
+      doesEventOwnDate(ev, dateStr) &&
+      (!absence ||
+        inferProfileCategory(
+          profiles?.find((p) => p.id === ev.profileId) ?? { id: ev.profileId },
+        ) !== 'work'),
+  )
   const action = resolveQuickStampAction(existingOwned, stampProfileId)
 
   if (action === 'noop') {

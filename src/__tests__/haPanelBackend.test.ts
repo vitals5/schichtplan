@@ -1,3 +1,4 @@
+import { loadOverlays } from '../services/overlays'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultAppConfig } from '../data/defaults'
 import { HAPanelBackend } from '../services/haPanelBackend'
@@ -86,6 +87,27 @@ function createMockBridge(options?: {
 }
 
 describe('HAPanelBackend WebSocket & frontend bridge integration', () => {
+  it('falls back from a missing overlay service response to a read-only REST request', async () => {
+    const { bridge, wsCalls, apiCalls } = createMockBridge()
+    const backend = new HAPanelBackend(bridge)
+    const start = '2026-03-01T00:00:00+01:00'
+    const end = '2026-04-01T00:00:00+02:00'
+    const cfg = createDefaultAppConfig()
+    await loadOverlays(backend, cfg, start, end)
+    expect(wsCalls).toHaveLength(1)
+    expect(wsCalls[0]).toMatchObject({
+      type: 'call_service',
+      service: 'get_events',
+      return_response: true,
+    })
+    expect(apiCalls).toEqual([
+      {
+        method: 'GET',
+        path: `calendars/calendar.feiertage_bayern?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      },
+    ])
+  })
+
   it('discovers calendars, persons, and live custom integration sensors', async () => {
     const { bridge } = createMockBridge()
     const backend = new HAPanelBackend(bridge)

@@ -1,3 +1,4 @@
+import { getOverlayBatch } from './overlays'
 import { getActiveRuntimeLanguage, getLocaleTag, translate } from '../i18n'
 import type {
   AppConfig,
@@ -296,6 +297,11 @@ export class HAPanelBackend implements CalendarBackend {
       climates: [],
       haSensors,
     }
+  }
+
+  async fetchOverlayBatch(ids:string[],start:string,end:string) {
+    await this.bridge.waitForHass()
+    return getOverlayBatch(msg=>this.bridge.callWS(msg),ids,start,end)
   }
 
   async fetchEvents(

@@ -394,7 +394,7 @@ function buildDayLedger(
   for (const ev of input.events) {
     if (ev.personId && ev.personId !== input.person.id) continue
     const profile = profileMap.get(ev.profileId)
-    const category = inferProfileCategory(
+    const category = ev.entryType === 'special_shift' ? 'work' : inferProfileCategory(
       profile ?? { id: ev.profileId, shortCode: ev.shortCode, name: ev.summary },
     )
     resolvedEvents.push({ event: ev, profile, category })

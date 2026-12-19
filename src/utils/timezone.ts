@@ -186,8 +186,11 @@ export function isNightShiftTimes(startTime?: string, endTime?: string): boolean
   return endTime <= startTime
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>()
 function getFormatter(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-US', {
+  const cached = formatters.get(timeZone)
+  if (cached) return cached
+  const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
@@ -198,6 +201,8 @@ function getFormatter(timeZone: string): Intl.DateTimeFormat {
     hour12: false,
     hourCycle: 'h23',
   })
+  formatters.set(timeZone, formatter)
+  return formatter
 }
 
 function extractLocalWallClockParts(

@@ -85,6 +85,35 @@ def key_paths(obj: object, prefix: str = "") -> set[str]:
 
 
 class SchichtPlanEngineTests(unittest.TestCase):
+    def test_rule_agenda(self) -> None:
+        from custom_components.schichtplan.rules import project_agenda
+        from datetime import date
+
+        first = date(2026, 3, 1)
+        last = date(2026, 4, 30)
+        night = {
+            "personId": "p", "title": "N", "startDate": first.isoformat(),
+            "startTime": "22:00", "endTime": "06:00", "type": "shift",
+            "recurrence": {"frequency": "weekly", "interval": 3,
+                           "byWeekday": [0, 1, 2, 3, 4], "until": "2026-03-26"},
+            "exdates": ["2026-03-25"],
+        }
+        cfg = {
+            "persons": [{"id": "p", "calendarEntityId": "calendar.p"}],
+            "rules": [night, {"personId": "p", "title": "Urlaub",
+                              "startDate": "2026-03-22", "type": "absence"}],
+        }
+        agenda = project_agenda(cfg, {}, first, last, BERLIN)["calendar.p"]
+        self.assertEqual(len(agenda), 9)
+        self.assertEqual(agenda[-2]["end"], "2026-03-27T06:00:00+01:00")
+        self.assertTrue(json.loads(agenda[-1]["description"])["isHomePresence"])
+        self.assertFalse(any(e["start"].startswith("2026-03-22T") for e in agenda))
+        night["recurrence"] = {"frequency": "daily", "interval": 1, "skipHolidays": True}
+        events = project_agenda(cfg, {}, first, last, BERLIN)["calendar.p"]
+        self.assertFalse(any(e["start"].startswith("2026-04-03") for e in events))
+        dst = next(e for e in events if e["start"].startswith("2026-03-28"))
+        self.assertEqual(dst["end"], "2026-03-29T06:00:00+02:00")
+
     def test_anwesend_abwesend_rueckkehr_bald(self) -> None:
         early_v = {
             "summary": "F - Frühschicht",

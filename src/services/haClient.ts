@@ -1,3 +1,4 @@
+import { getOverlayBatch, normalizeWsCalendarEvents } from './overlays'
 import { getActiveRuntimeLanguage, getLocaleTag, translate } from '../i18n'
 import { HAOAuthExpiredError } from './haOAuth'
 import type {
@@ -495,35 +496,13 @@ export class HAClient implements CalendarBackend {
     }
   }
 
-  private normalizeWsCalendarEvents(rawEvents: unknown[]): RawHACalendarEvent[] {
-    const out: RawHACalendarEvent[] = []
-    for (const item of rawEvents) {
-      if (!item || typeof item !== 'object') continue
-      const ev = item as Record<string, unknown>
-      const toBound = (val: unknown): { date?: string; dateTime?: string } => {
-        if (val && typeof val === 'object') {
-          const obj = val as Record<string, unknown>
-          if (typeof obj.dateTime === 'string') return { dateTime: obj.dateTime }
-          if (typeof obj.date === 'string') return { date: obj.date.slice(0, 10) }
-        }
-        if (typeof val === 'string') {
-          const s = val.trim()
-          if (s.includes('T') || s.includes(' ')) return { dateTime: s }
-          return { date: s.slice(0, 10) }
-        }
-        return {}
-      }
-      out.push({
-        summary: String(ev.summary ?? ''),
-        start: toBound(ev.start),
-        end: toBound(ev.end),
-        ...(typeof ev.description === 'string' ? { description: ev.description } : {}),
-        ...(typeof ev.location === 'string' ? { location: ev.location } : {}),
-        ...(typeof ev.uid === 'string' ? { uid: ev.uid } : {}),
-        ...(typeof ev.recurrence_id === 'string' ? { recurrence_id: ev.recurrence_id } : {}),
-      })
-    }
-    return out
+  async fetchOverlayBatch(ids:string[], start:string, end:string) {
+    return getOverlayBatch(msg=>this.wsClient.sendCommand(msg),ids,start,end)
+  }
+
+  async fetchOverlayRest(id:string,start:string,end:string) {
+    const query = new URLSearchParams({start,end})
+    return this.requestJson<RawHACalendarEvent[]>(`/api/calendars/${encodeURIComponent(id)}?${query}`)
   }
 
   private async fetchEventsViaWebSocket(
@@ -539,7 +518,7 @@ export class HAClient implements CalendarBackend {
         end: endIso,
       })
       if (Array.isArray(wsRes?.events)) {
-        return this.normalizeWsCalendarEvents(wsRes.events)
+        return normalizeWsCalendarEvents(wsRes.events)
       }
       return []
     } catch (wsErr) {
@@ -573,7 +552,7 @@ export class HAClient implements CalendarBackend {
         return_response: true,
       })
       const events = svcRes?.response?.[cleanId]?.events
-      return Array.isArray(events) ? this.normalizeWsCalendarEvents(events) : []
+      return Array.isArray(events) ? normalizeWsCalendarEvents(events) : []
     }
   }
 

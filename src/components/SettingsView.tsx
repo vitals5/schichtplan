@@ -1,3 +1,5 @@
+import { CalendarSettings } from './CalendarOverlay'
+import { RuleSettings } from './RuleEditor'
 import React, { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -25,11 +27,7 @@ import { getLocaleTag } from '../i18n'
 import { isMixedContentBlocked } from '../services/haClient'
 import { buildHostedPwaLaunchUrl, resolvePwaInstallUrl } from '../services/haOAuth'
 import { isHACompanionApp } from '../services/haPanelBridge'
-import type {
-  HAConnectionTestResult,
-  LanguagePreference,
-  ThemePreference,
-} from '../types'
+import type { HAConnectionTestResult, LanguagePreference, ThemePreference } from '../types'
 
 export function SettingsView() {
   const {
@@ -132,7 +130,7 @@ export function SettingsView() {
       if (isHAPanel || haLiveSensors?.installedInHA) {
         await forceRefreshHASensors()
       } else {
-        await syncNow({ showToast: true })
+        await syncNow({ showToast: true, refreshDiscovery: true })
       }
     } finally {
       setSyncingNow(false)
@@ -183,6 +181,8 @@ export function SettingsView() {
 
   return (
     <div className="space-y-5">
+      <RuleSettings />
+      <CalendarSettings />
       {/* 1. Home Assistant Connection */}
       <section className="rounded-2xl border border-[#E5E4DF] bg-[#FFFFFF] p-4 sm:p-5 dark:border-[#2C3038] dark:bg-[#191B1F]">
         <div className="flex flex-wrap items-center justify-between gap-3">
