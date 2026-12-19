@@ -1,0 +1,37 @@
+name: Publish SchichtPlan v1.12.0
+on:
+  push:
+    branches: [publish/v1.12.0]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 31d057431435951d6119fb54c0b5a8cf55a029bd
+          persist-credentials: false
+      - name: Package Home Assistant integration
+        run: git archive --format=zip -o schichtplan-ha-v1.12.0.zip HEAD custom_components/schichtplan
+      - name: Publish v1.12.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Änderungen in v1.12.0
+          
+          - Schichten einmalig, täglich oder wöchentlich mit frei wählbarem Intervall, Wochentagen und optionalem Enddatum planen.
+          - Rotationsvorlagen als editierbare Serien übernehmen. Einzelne Vorkommen, alle folgenden Schichten oder die gesamte Serie ändern und löschen.
+          - Sonderschichten und Abwesenheiten direkt im Tagesdialog anlegen. Überdeckte Schichten bleiben sichtbar.
+          - Nachtschichten am Starttag anzeigen und Zeitumstellungen bei der Arbeitszeit berücksichtigen.
+          - Deutsche Feiertage nach Bundesland auswählen und Serien an Feiertagen optional aussetzen.
+          - Weitere Home-Assistant-Kalender schreibgeschützt einblenden. Zeitkonflikte werden auch bei auslaufenden Nachtschichten angezeigt.
+          
+          ## Hinweise zum Update
+          
+          Bestehende Kalendereinträge bleiben erhalten. Neue Serien werden als Regeln in der SchichtPlan-Konfiguration gespeichert. Der Tagesdialog öffnet sich standardmäßig im Detailmodus. Der Stempelmodus bleibt verfügbar.
+          
+          Über HACS aktualisieren und Home Assistant neu starten. Für eine manuelle Installation das ZIP im Konfigurationsverzeichnis entpacken und Home Assistant neu starten.
+          NOTES
+          gh release create v1.12.0 schichtplan-ha-v1.12.0.zip --repo vitals5/schichtplan --target 31d057431435951d6119fb54c0b5a8cf55a029bd --title "SchichtPlan v1.12.0" --notes-file "$RUNNER_TEMP/notes.md"
