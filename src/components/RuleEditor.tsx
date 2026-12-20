@@ -1,16 +1,9 @@
+import { holidayLabel } from '../utils/holidays'
 import { useEffect, useRef, useState } from 'react'
 import { X, Repeat, Plus } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { HolidayRegion, ShiftRule, ShiftProfile, RecurrenceRule } from '../types'
-import {
-  changeRule,
-  fromProfile,
-  holiday,
-  regions,
-  ruleId,
-  weekday,
-  type Scope,
-} from '../utils/rules'
+import { changeRule, fromProfile, regions, ruleId, weekday, type Scope } from '../utils/rules'
 import { formatDateShort, getWeekdayShorts, todayYmd } from '../utils/timezone'
 import { doesEventOwnDate } from '../utils/rotation'
 import { DayDetailModal } from './DayDetailModal'
@@ -24,7 +17,8 @@ interface Props {
 }
 
 export function RuleEditor({ date, initial, onClose, settings }: Props) {
-  const { config, language, selectedPersonId, displayEvents, updateAppSettings, t } = useApp()
+  const { config, language, selectedPersonId, displayEvents, overlayEvents, updateAppSettings, t } =
+    useApp()
   const de = language === 'de'
   const rules = config.rules ?? []
   const dialog = useRef<HTMLDialogElement>(null)
@@ -77,6 +71,7 @@ export function RuleEditor({ date, initial, onClose, settings }: Props) {
   const events = (displayEvents[person?.calendarEntityId ?? ''] ?? []).filter((e) =>
     doesEventOwnDate(e, date),
   )
+  const holiday = holidayLabel(date, config, overlayEvents, language)
   const scoped = original?.recurrence && !settings
   const invalid =
     !person ||
@@ -100,7 +95,7 @@ export function RuleEditor({ date, initial, onClose, settings }: Props) {
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold">
             {formatDateShort(date, language)}{' '}
-            {holiday(date, config.holidayRegion) ? (de ? '· Feiertag' : '· Public holiday') : ''}
+            {holiday && <span className="text-amber-800 dark:text-amber-300">· {holiday}</span>}
           </h2>
           <button type="button" aria-label={t('common.close')} onClick={onClose}>
             <X size={16} />
@@ -375,6 +370,17 @@ export function RuleEditor({ date, initial, onClose, settings }: Props) {
                   />{' '}
                   {de ? 'An gesetzlichen Feiertagen aussetzen' : 'Skip public holidays'}
                 </label>
+                {recurrence.skipHolidays &&
+                  draft.type !== 'absence' &&
+                  draft.startTime &&
+                  draft.endTime &&
+                  draft.endTime <= draft.startTime && (
+                    <p className="text-xs">
+                      {person?.workConfig?.nightShiftBoundaryMode === 'end_day'
+                        ? t('household.holidayCheckEnd')
+                        : t('household.holidayCheckStart')}
+                    </p>
+                  )}
               </div>
             )}
           </>

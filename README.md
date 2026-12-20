@@ -43,6 +43,10 @@ Select a day in **Details** mode. Pick a shift, an extra shift or an absence and
 
 **Settings → Shift series & templates** lists saved rules. Whole-week templates group the same shifts by weekday. Other patterns repeat each position at the pattern length. Applying a template keeps existing entries, so check the date range before applying it twice. Under **Public holidays**, choose a German federal state for series that skip holidays. The default covers national holidays. Local municipal exceptions are outside the state-level model.
 
+Under **Household → Edit resident → Advanced rules & starting balances**, assign a night shift to the start day, the day it ends, or split the hours at midnight. The shift stays on its start date in the planner. With end-day accounting, a series that skips public holidays checks the end date. For example, a shift from December 31 at 22:00 to January 1 at 06:00 is skipped. The other two modes check the start date.
+
+Sunday headers and cells are rose. Holidays are amber. The planner uses the selected state's public holidays and enabled HA holiday calendars for highlighting and for the optional target and vacation adjustment. Shared dates count once. The series setting uses statutory holidays only.
+
 The app stores rules, exclusions and replacements in the synchronized plan configuration. It calculates occurrences in the configured time zone for each view and for the Home Assistant presence forecast. New series do not create individual events in an underlying calendar. Existing calendar entries retain their IDs and can be edited in the day details. An absence hides the original shift from working hours and conflict checks while keeping it visible in the planner.
 
 **Settings → Home Assistant calendars** lets you enable read-only calendars, choose colors and assign short names. Connect external services through Home Assistant. Select the indicator below a shift to see event details. A warning marks timed overlaps, including the end of a night shift. The planner caches results in memory for five minutes. Annual statistics request only calendars explicitly marked as holidays.

@@ -1,3 +1,4 @@
+import { holidayLabel } from '../utils/holidays'
 import { OverlayBadges } from './CalendarOverlay'
 import { useMemo, useRef, type PointerEvent } from 'react'
 import { Car, Home, Moon, Plus } from 'lucide-react'
@@ -125,6 +126,7 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
         const dayOverlays = overlayEvents.filter(
           (ov) => ov.startDate <= cell.dateStr && cell.dateStr <= ov.endDate,
         )
+        const holiday = holidayLabel(cell.dateStr, config, dayOverlays, language)
         const forecast = computeHouseholdEmptyWindows(
           cell.dateStr,
           config.persons,
@@ -144,8 +146,12 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
             }`}
           >
             {/* Day Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E4DF] bg-[#F7F7F5]/75 px-3.5 py-2.5 dark:border-[#2C3038] dark:bg-[#14161A]">
-              <div className="flex items-center gap-2">
+            <div
+              data-sunday={cell.weekdayIndex === 6 || undefined}
+              data-holiday={holiday}
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E4DF] bg-[#F7F7F5]/75 px-3.5 py-2.5 dark:border-[#2C3038] dark:bg-[#14161A]"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onSelectDay(cell.dateStr)}
@@ -161,6 +167,11 @@ export function WeekView({ onSelectDay }: WeekViewProps) {
                     {formatDateShort(cell.dateStr, language)}
                   </span>
                 </button>
+                {holiday && dayOverlays[0]?.summary !== holiday && (
+                  <span className="max-w-full truncate text-xs font-semibold text-amber-900 dark:text-amber-300">
+                    {holiday}
+                  </span>
+                )}
                 <OverlayBadges events={dayOverlays} date={cell.dateStr} persons={visiblePersons}/>
               </div>
 

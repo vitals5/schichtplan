@@ -1,9 +1,10 @@
 import {
   createDefaultPersonWorkConfig,
-  inferIsHolidayOverlay,
   inferProfileCategory,
 } from '../data/defaults'
+import { isHolidayEvent, publicHolidays } from './holidays'
 import type {
+  HolidayRegion,
   CalendarShiftEvent,
   HouseholdPerson,
   OverlayCalendarConfig,
@@ -146,6 +147,7 @@ export interface WorkStatsInput {
   profiles: ShiftProfile[]
   overlayEvents?: OverlayEvent[]
   overlayConfigs?: OverlayCalendarConfig[]
+  holidayRegion?: HolidayRegion
   timeZone: string
   nowMs?: number
   todayStr?: string
@@ -249,14 +251,7 @@ export function collectHolidayDateSet(
   const holidays = new Set<string>()
   for (const ov of overlayEvents) {
     const cfg = cfgMap.get(ov.calendarEntityId)
-    if (cfg && !cfg.enabled) continue
-    const isHoliday = cfg
-      ? inferIsHolidayOverlay(cfg)
-      : inferIsHolidayOverlay({
-          entityId: ov.calendarEntityId,
-          name: ov.calendarName,
-        })
-    if (!isHoliday) continue
+    if (!isHolidayEvent(ov, cfg)) continue
 
     const span = Math.min(400, Math.max(0, diffDays(ov.startDate, ov.endDate)))
     for (let i = 0; i <= span; i += 1) {
@@ -264,6 +259,14 @@ export function collectHolidayDateSet(
     }
   }
   return holidays
+}
+
+function holidaysForPeriod(input: WorkStatsInput, firstYear: number, lastYear: number) {
+  const dates = collectHolidayDateSet(input.overlayEvents, input.overlayConfigs)
+  for (let year = firstYear; year <= lastYear; year++) {
+    for (const date of publicHolidays(year, input.holidayRegion).keys()) dates.add(date)
+  }
+  return dates
 }
 
 export function isTargetWorkday(
@@ -469,11 +472,10 @@ function buildDayLedger(
           }
         }
       } else {
-        const d = getOrCreateDay(days, ev.startDate)
-        const isActual =
-          typeof ev.endTimestampMs === 'number'
-            ? ev.endTimestampMs <= nowMs
-            : ev.startDate < todayStr
+        const workDate = wc.nightShiftBoundaryMode === 'end_day' ? ev.endDate : ev.startDate
+        const d = getOrCreateDay(days, workDate)
+        const endMs = ev.endTimestampMs ?? Date.parse(ev.rawEnd)
+        const isActual = Number.isFinite(endMs) ? endMs <= nowMs : ev.endDate < todayStr
         if (isActual) {
           d.actualWorkHours += totalNetHours
           d.hasActualWork = true
@@ -647,7 +649,7 @@ function resolveDayValues(
 
 export function computePeriodWorkStats(input: PeriodStatsInput): PeriodWorkStats {
   const wc = resolvePersonWorkConfig(input.person)
-  const holidayDates = collectHolidayDateSet(input.overlayEvents, input.overlayConfigs)
+  const holidayDates = holidaysForPeriod(input, parseYmd(input.startDate).year, parseYmd(input.endDate).year)
   const ledger = buildDayLedger(input, wc)
 
   let actualWorkHours = 0
@@ -906,7 +908,7 @@ export function computeAnnualWorkSummary(
 ): AnnualWorkSummary {
   const wc = resolvePersonWorkConfig(input.person)
   const entitlement = resolveAnnualVacationEntitlement(wc, input.year)
-  const holidayDates = collectHolidayDateSet(input.overlayEvents, input.overlayConfigs)
+  const holidayDates = holidaysForPeriod(input, input.year, input.year)
   const ledger = buildDayLedger(input, wc)
 
   const yearStart = `${input.year}-01-01`

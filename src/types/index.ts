@@ -9,7 +9,7 @@ export type ShiftProfileCategory =
 export type WorkTargetMode = 'weekly' | 'monthly_fixed'
 export type VacationUnit = 'days' | 'hours'
 export type AbsenceCreditMode = 'daily_target' | 'none'
-export type NightShiftBoundaryMode = 'start_day' | 'split_midnight'
+export type NightShiftBoundaryMode = 'start_day' | 'end_day' | 'split_midnight'
 export type OvertimeHandlingMode = 'time_account' | 'payout' | 'unpaid'
 
 export interface PersonYearAdjustment {

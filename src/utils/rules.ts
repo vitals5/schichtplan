@@ -1,13 +1,20 @@
-import { getHolidays } from 'feiertagejs'
+import { publicHoliday } from './holidays'
 import type {
   AppConfig,
   CalendarShiftEvent,
   HolidayRegion,
+  NightShiftBoundaryMode,
   ShiftProfile,
   ShiftRule,
 } from '../types'
 import { inferProfileCategory } from '../data/defaults'
-import { addDays, buildEventTimestamps, diffDays, getWeekdayIndexMonday } from './timezone'
+import {
+  addDays,
+  buildEventTimestamps,
+  diffDays,
+  getWeekdayIndexMonday,
+  isNightShiftTimes,
+} from './timezone'
 
 export const regions: Record<HolidayRegion, string> = {
   BUND: 'Deutschland',
@@ -41,20 +48,24 @@ export function migratePlan(raw: Partial<AppConfig>) {
   }
 }
 
-const holidays = new Map<string, Set<string>>()
-export function holiday(date: string, region: HolidayRegion = 'BUND') {
-  const year = date.slice(0, 4)
-  const key = year + region
-  if (!holidays.has(key))
-    holidays.set(key, new Set(getHolidays(Number(year), region).map((h) => h.dateString)))
-  return holidays.get(key)!.has(date)
-}
-
-export function occurs(rule: ShiftRule, date: string, region?: HolidayRegion) {
+export function occurs(
+  rule: ShiftRule,
+  date: string,
+  region?: HolidayRegion,
+  mode: NightShiftBoundaryMode = 'start_day',
+) {
   if (date < rule.startDate || rule.exdates?.includes(date)) return false
   const r = rule.recurrence
   if (!r) return date === rule.startDate
-  if ((r.until && date > r.until) || (r.skipHolidays && holiday(date, region))) return false
+  if (r.until && date > r.until) return false
+  if (r.skipHolidays) {
+    // Recurrence, exclusions and the inclusive limit always refer to the shift start.
+    const useEnd =
+      mode === 'end_day' &&
+      rule.type !== 'absence' &&
+      isNightShiftTimes(rule.startTime, rule.endTime)
+    if (publicHoliday(useEnd ? addDays(date, 1) : date, region)) return false
+  }
   const days = diffDays(r.anchor ?? rule.startDate, date)
   if (r.frequency === 'daily') return days % r.interval === 0
   // Week zero starts on the selected day (including Sunday).
@@ -208,7 +219,8 @@ export function projectPlan(config: AppConfig, stored: Agenda, first: string, la
         date <= last && date <= stop;
         date = addDays(date, 1)
       ) {
-        if (!occurs(rule, date, config.holidayRegion)) continue
+        if (!occurs(rule, date, config.holidayRegion, person.workConfig?.nightShiftBoundaryMode))
+          continue
         const ts = buildEventTimestamps({
           ...rule,
           dateStr: date,

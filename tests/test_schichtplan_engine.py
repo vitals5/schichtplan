@@ -85,6 +85,25 @@ def key_paths(obj: object, prefix: str = "") -> set[str]:
 
 
 class SchichtPlanEngineTests(unittest.TestCase):
+    def test_night_shift_holiday_at_year_boundary(self) -> None:
+        from custom_components.schichtplan.rules import project_agenda
+        from datetime import date
+
+        first, last = date(2026, 12, 31), date(2027, 1, 1)
+        rule = {
+            "personId": "p", "title": "N", "startDate": first.isoformat(),
+            "startTime": "22:00", "endTime": "06:00", "type": "shift",
+            "recurrence": {"frequency": "daily", "interval": 1, "skipHolidays": True},
+        }
+        person = {"id": "p", "calendarEntityId": "calendar.p"}
+        cfg = {"persons": [person], "rules": [rule]}
+        for mode, expected in (("start_day", first), ("split_midnight", first), ("end_day", last)):
+            with self.subTest(mode=mode):
+                person["workConfig"] = {"nightShiftBoundaryMode": mode}
+                events = project_agenda(cfg, {}, first, last, BERLIN)["calendar.p"]
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]["start"], f"{expected}T22:00:00+01:00")
+
     def test_rule_agenda(self) -> None:
         from custom_components.schichtplan.rules import project_agenda
         from datetime import date

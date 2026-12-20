@@ -982,22 +982,24 @@ export function HouseholdView() {
                               {t('household.nightShiftBoundaryLabel')}
                             </label>
                             <select
+                              aria-label={t('household.nightShiftBoundaryLabel')}
                               value={wc.nightShiftBoundaryMode}
                               onChange={(e) =>
                                 updateEditingWorkConfig({
-                                  nightShiftBoundaryMode:
-                                    e.target.value === 'split_midnight'
-                                      ? 'split_midnight'
-                                      : 'start_day',
+                                  nightShiftBoundaryMode: e.target.value as PersonWorkConfig['nightShiftBoundaryMode'],
                                 })
                               }
                               className="w-full rounded-xl border border-[#E5E4DF] bg-[#FFFFFF] px-3 py-2 text-xs dark:border-[#2C3038] dark:bg-[#191B1F]"
                             >
                               <option value="start_day">{t('household.nightShiftStartDay')}</option>
+                              <option value="end_day">{t('household.nightShiftEndDay')}</option>
                               <option value="split_midnight">
                                 {t('household.nightShiftSplitMidnight')}
                               </option>
                             </select>
+                            <p className="mt-1 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                              {t('household.nightShiftHolidayHint')}
+                            </p>
                           </div>
 
                           <div className="grid grid-cols-3 gap-2 sm:col-span-2">

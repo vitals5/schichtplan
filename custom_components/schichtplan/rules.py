@@ -51,7 +51,7 @@ def _holidays(year: int, region: str) -> set[date]:
     return result
 
 
-def _dates(rule: dict, first: date, last: date, region: str):
+def _dates(rule: dict, first: date, last: date, region: str, mode: str):
     start = date.fromisoformat(rule["startDate"])
     recurrence = rule.get("recurrence")
     excluded = set(rule.get("exdates") or [])
@@ -63,6 +63,11 @@ def _dates(rule: dict, first: date, last: date, region: str):
     interval = max(1, int(recurrence["interval"]))
     if recurrence.get("until"):
         last = min(last, date.fromisoformat(recurrence["until"]))
+    check_end = (
+        mode == "end_day" and rule.get("type") != "absence"
+        and rule.get("startTime") and rule.get("endTime")
+        and rule["endTime"] <= rule["startTime"]
+    )
     current = max(start, first)
     while current <= last:
         days = (current - anchor).days
@@ -72,8 +77,9 @@ def _dates(rule: dict, first: date, last: date, region: str):
             )
         else:
             matches = days % interval == 0
+        holiday_date = current + DAY if check_end else current
         if matches and current.isoformat() not in excluded and not (
-            recurrence.get("skipHolidays") and current in _holidays(current.year, region)
+            recurrence.get("skipHolidays") and holiday_date in _holidays(holiday_date.year, region)
         ):
             yield current
         current += DAY
@@ -90,6 +96,7 @@ def project_agenda(
         cal = person.get("calendarEntityId")
         if not cal:
             continue
+        mode = (person.get("workConfig") or {}).get("nightShiftBoundaryMode", "start_day")
         absent = set()
         events = []
         for event in agenda.get(cal, []):
@@ -111,7 +118,7 @@ def project_agenda(
             profile = profiles.get(rule.get("profileId"), {})
             absence = rule.get("type") == "absence"
             try:
-                for day in _dates(rule, first, last, config.get("holidayRegion", "BUND")):
+                for day in _dates(rule, first, last, config.get("holidayRegion", "BUND"), mode):
                     if rule.get("startTime"):
                         begin = time.fromisoformat(rule["startTime"])
                         finish = time.fromisoformat(rule["endTime"])

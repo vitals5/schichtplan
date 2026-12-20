@@ -1,3 +1,4 @@
+import { holidayLabel } from '../utils/holidays'
 import { OverlayBadges } from './CalendarOverlay'
 import { useMemo, useRef, type PointerEvent } from 'react'
 import { Home, Moon } from 'lucide-react'
@@ -137,7 +138,11 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
           <div
             key={day}
             className={`px-1.5 py-2 text-center text-[11px] font-semibold tracking-wide uppercase sm:px-3 sm:text-xs ${
-              idx >= 5 ? 'text-[#71717A] dark:text-[#A1A1AA]' : 'text-[#52525B] dark:text-[#D4D4D8]'
+              idx === 6
+                ? 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                : idx === 5
+                  ? 'text-[#71717A] dark:text-[#A1A1AA]'
+                  : 'text-[#52525B] dark:text-[#D4D4D8]'
             }`}
           >
             {day}
@@ -151,12 +156,15 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
           const isToday = cell.dateStr === today
           const isWeekend = cell.weekdayIndex >= 5
           const dayOverlays = getOverlaysForDate(cell.dateStr)
+          const holiday = holidayLabel(cell.dateStr, config, dayOverlays, language)
           const showWeekBadge = cell.weekdayIndex === 0
           const isLastRow = index >= gridCells.length - 7
 
           return (
             <div
               key={cell.dateStr}
+              data-sunday={cell.weekdayIndex === 6 || undefined}
+              data-holiday={holiday}
               className={`group relative flex min-w-0 overflow-hidden min-h-[82px] flex-col items-stretch border-r border-b border-[#E5E4DF] text-left transition last:border-r-0 sm:min-h-[116px]  dark:border-[#2C3038] ${
                 (index + 1) % 7 === 0 ? 'border-r-0' : ''
               } ${isLastRow ? 'border-b-0' : ''} ${
@@ -174,6 +182,7 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
               <button
                 type="button"
                 data-date={cell.dateStr}
+                title={holiday}
                 onClick={(e) => {
                   const personId = (e.target as HTMLElement).closest<HTMLElement>('[data-person]')
                     ?.dataset.person
@@ -189,7 +198,9 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
                 onPointerMove={handlePointerMove}
                 onPointerUp={clearLongPress}
                 onPointerCancel={clearLongPress}
-                aria-label={`${cell.dateStr}${dayOverlays[0] ? ` (${dayOverlays[0].summary})` : ''}`}
+                aria-label={[...new Set([cell.dateStr, holiday, dayOverlays[0]?.summary])]
+                  .filter(Boolean)
+                  .join(' · ')}
                 className="flex flex-1 flex-col items-stretch p-1 text-left sm:p-2"
               >
                 {/* Top Row: Day number + optional KW + Holiday indicator */}
@@ -213,6 +224,12 @@ export function MonthGrid({ onSelectDay }: MonthGridProps) {
                     )}
                   </div>
                 </div>
+
+                {holiday && dayOverlays[0]?.summary !== holiday && (
+                  <span className="mb-1 hidden truncate text-[10px] font-semibold text-amber-900 sm:block dark:text-amber-300">
+                    {holiday}
+                  </span>
+                )}
 
                 {/* Shifts per visible person */}
                 <div className="flex flex-1 flex-col gap-1">

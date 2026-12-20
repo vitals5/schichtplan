@@ -88,7 +88,9 @@ export function normalizePersonWorkConfig(
       : {}),
     absenceCreditMode: raw.absenceCreditMode === 'none' ? 'none' : 'daily_target',
     nightShiftBoundaryMode:
-      raw.nightShiftBoundaryMode === 'split_midnight' ? 'split_midnight' : 'start_day',
+      raw.nightShiftBoundaryMode === 'split_midnight' || raw.nightShiftBoundaryMode === 'end_day'
+        ? raw.nightShiftBoundaryMode
+        : 'start_day',
     ...(typeof raw.hourlyWage === 'number' &&
     Number.isFinite(raw.hourlyWage) &&
     raw.hourlyWage > 0
